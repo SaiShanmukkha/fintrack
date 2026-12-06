@@ -6,7 +6,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 FROM base AS dependencies
 COPY package.json package-lock.json ./
-RUN HUSKY=0 npm ci
+RUN HUSKY=0 npm ci --ignore-scripts
 
 FROM base AS builder
 COPY --from=dependencies /app/node_modules ./node_modules
