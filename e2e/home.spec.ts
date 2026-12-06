@@ -58,7 +58,7 @@ test('a category can be added and archived', async ({ page }) => {
   await page.getByRole('button', { name: 'Add category' }).click();
   await page.getByLabel(/category name/i).fill(categoryName);
   await page.getByRole('button', { name: /create category/i }).click();
-  await expect(page.getByText(categoryName)).toBeVisible();
+  await expect(page.getByText(categoryName, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Archive ${categoryName}` }).click();
   await expect(page.getByText(`${categoryName} was archived.`)).toBeVisible();
 });
