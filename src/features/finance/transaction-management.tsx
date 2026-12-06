@@ -389,7 +389,7 @@ export function TransactionManagement() {
                     name="amount"
                     type="text"
                     inputMode="decimal"
-                    pattern="[0-9]{1,12}(\\.[0-9]{1,4})?"
+                    pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
                     required
                     placeholder="0.00"
                     defaultValue={
