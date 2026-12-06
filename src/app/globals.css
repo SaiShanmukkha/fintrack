@@ -74,6 +74,8 @@ input:focus-visible {
   border-right: 1px solid var(--line);
   background: var(--surface);
   padding: 26px 16px 17px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .brand,
@@ -388,6 +390,11 @@ input:focus-visible {
   background: transparent;
   color: #34433c;
   font-size: 11px;
+}
+
+.search-field input:focus-visible {
+  outline: 2px solid #137552;
+  outline-offset: 2px;
 }
 
 .search-field input::placeholder {

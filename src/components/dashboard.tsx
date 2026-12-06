@@ -143,6 +143,7 @@ export function Dashboard() {
               <Link
                 className={`nav-item ${pathname === item.href ? 'is-active' : ''}`}
                 href={item.href}
+                aria-label={item.label}
                 aria-current={pathname === item.href ? 'page' : undefined}
                 key={item.label}
               >
