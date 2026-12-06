@@ -54,6 +54,12 @@ jobs:
       - run: npm ci --ignore-scripts
         env:
           HUSKY: 0
+      - run: npm run build
+      - name: Copy static assets for standalone E2E server
+        run: |
+          mkdir -p .next/standalone/.next
+          cp -R .next/static .next/standalone/.next/static
+          if [ -d public ]; then cp -R public .next/standalone/public; fi
       - run: ./node_modules/.bin/playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
