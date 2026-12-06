@@ -114,6 +114,12 @@ describe('finance repositories against MongoDB', () => {
     await expect(
       createTransaction(ownerId, { ...paycheckInput, amount: '201.25' }, paycheckKey),
     ).rejects.toThrow('already used with different details');
+    const tomorrowUtc = new Date();
+    tomorrowUtc.setUTCDate(tomorrowUtc.getUTCDate() + 1);
+    tomorrowUtc.setUTCHours(0, 0, 0, 0);
+    await expect(
+      createTransaction(ownerId, { ...paycheckInput, transactionDate: tomorrowUtc }, randomUUID()),
+    ).rejects.toThrow('Transaction date cannot be in the future');
     const groceriesExpense = await createTransaction(
       ownerId,
       {
@@ -127,6 +133,9 @@ describe('finance repositories against MongoDB', () => {
       },
       randomUUID(),
     );
+    await expect(updateCategory(ownerId, groceries!.id, { type: 'income' })).rejects.toThrow(
+      'cannot change after it is used',
+    );
     const firstRefundInput = {
       accountId: account.id,
       amount: '10.00',
@@ -134,6 +143,22 @@ describe('finance repositories against MongoDB', () => {
       notes: '',
       transactionDate: new Date('2026-04-15T00:00:00.000Z'),
     } as const;
+    await expect(
+      createRefund(
+        ownerId,
+        groceriesExpense.id,
+        { ...firstRefundInput, transactionDate: new Date('2026-04-12T00:00:00.000Z') },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('on or after the original expense date');
+    await expect(
+      createRefund(
+        ownerId,
+        groceriesExpense.id,
+        { ...firstRefundInput, transactionDate: tomorrowUtc },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('Refund date cannot be in the future');
     const firstRefundKey = randomUUID();
     const firstRefund = await createRefund(
       ownerId,
@@ -198,7 +223,12 @@ describe('finance repositories against MongoDB', () => {
         createRefund(
           ownerId,
           raceExpense.id,
-          { ...firstRefundInput, amount: '7.00', description: 'Concurrent partial refund' },
+          {
+            ...firstRefundInput,
+            amount: '7.00',
+            description: 'Concurrent partial refund',
+            transactionDate: new Date('2026-04-17T00:00:00.000Z'),
+          },
           key,
         ),
       ),
@@ -228,8 +258,20 @@ describe('finance repositories against MongoDB', () => {
     await expect(
       createRecurringSchedule(ownerId, { ...scheduleInput, amount: '51.00' }, scheduleKey),
     ).rejects.toThrow('different schedule details');
+    await expect(updateCategory(ownerId, housing!.id, { type: 'income' })).rejects.toThrow(
+      'cannot change after it is used',
+    );
     const paymentKey = randomUUID();
     const paymentDate = new Date('2026-04-15T00:00:00.000Z');
+    await expect(
+      recordRecurringPayment(
+        ownerId,
+        schedule.id,
+        new Date('2026-04-01T00:00:00.000Z'),
+        new Date('2026-03-31T00:00:00.000Z'),
+        randomUUID(),
+      ),
+    ).rejects.toThrow('before the schedule start date');
     const rentPayment = await recordRecurringPayment(
       ownerId,
       schedule.id,
@@ -256,6 +298,15 @@ describe('finance repositories against MongoDB', () => {
       nextDueDate: '2026-05-01',
       lastPaidDate: '2026-04-15',
     });
+    await expect(
+      recordRecurringPayment(
+        ownerId,
+        schedule.id,
+        new Date('2026-05-01T00:00:00.000Z'),
+        new Date('2026-04-14T00:00:00.000Z'),
+        randomUUID(),
+      ),
+    ).rejects.toThrow('must be recorded in date order');
     expect(await setRecurringScheduleStatus(ownerId, schedule.id, 'paused')).toBe(true);
     await expect(
       recordRecurringPayment(
@@ -288,6 +339,14 @@ describe('finance repositories against MongoDB', () => {
       notes: '',
       transactionDate: new Date('2026-05-30T00:00:00.000Z'),
     } as const;
+    await expect(
+      createLoanPayment(
+        ownerId,
+        loan.id,
+        { ...loanPaymentInput, transactionDate: tomorrowUtc },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('Payment date cannot be in the future');
     await expect(
       createLoanPayment(
         ownerId,

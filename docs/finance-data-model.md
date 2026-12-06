@@ -39,6 +39,9 @@ currencies.
   renamed or archived, but are never hard-deleted.
 - `archived`, `createdAt`, and `updatedAt` support reversible retirement while preserving future
   transaction references.
+- A category can be renamed or restyled after use, but its income/expense type is immutable once a
+  transaction or recurring schedule references it. Create a correctly typed category for future
+  activity instead of changing the meaning of historical data.
 
 ## Transactions (`schemaVersion: 1`)
 
@@ -57,7 +60,8 @@ currencies.
   the total cannot exceed the original expense. The write atomically reserves the refundable amount
   and inserts the refund in a MongoDB transaction, so concurrent requests cannot over-refund. The
   refund credits an active same-currency account and inherits the original expense category so
-  reporting can subtract refunded amounts from spending. Repeated requests use owner-scoped
+  reporting can subtract refunded amounts from spending. A refund date cannot precede the purchase
+  date. Posted transactions and refunds cannot be future-dated. Repeated requests use owner-scoped
   idempotency keys.
 - Transactions carry a UTC calendar date, description, optional note, inherited account currency, and
   schema version. Create requests carry an idempotency key so retries do not create duplicate ledger
@@ -83,9 +87,24 @@ currencies.
   be recorded, and the expected due date is checked to prevent duplicate clicks from recording the
   next period accidentally. Idempotency keys protect request retries, and a unique occurrence index
   provides a second duplicate guard.
+- The payment date cannot be before the schedule start or earlier than its previous recorded
+  payment, and a payment cannot be future-dated.
 - Pausing preserves the next due date. Recording is blocked while the linked account or category is
   archived. Due schedules can be recorded one occurrence at a time, which makes overdue periods
   visible rather than silently skipping them.
+
+## Loans and repayments (`schemaVersion: 1`)
+
+- Loans are owner-scoped records with original and outstanding principal, currency, origination and
+  next payment dates, loan type, lender, status, and an idempotency key.
+- Interest tracking supports fixed APR estimates and manual lender-statement interest. A fixed APR
+  payment applies one monthly interest estimate per recorded payment; use manual mode when timing,
+  compounding, or multiple payments within a period must match the lender statement.
+- Repayments are append-only ledger entries that split principal and interest. The full payment is
+  debited from an active same-currency non-credit-card account. Principal cannot exceed the remaining
+  balance; payoff updates the loan status in the same MongoDB transaction as the ledger insert.
+- Payment dates must be on or after origination, cannot be in the future, and must be recorded in
+  chronological order. Idempotency keys protect retries and the loan balance update is atomic.
 
 ## Migration and compatibility policy
 
@@ -105,5 +124,5 @@ separate ledger events rather than mutating an account's opening balance after a
   viewer-role enforcement must be completed before production finance data is enabled.
 - Accounts support archive/restore. Their current balance is derived from the opening balance and
   transactions; opening balances are not edited after account creation.
-- Category changes are server-validated and owner-scoped. Historical references and reporting rules
-  will be added with transaction tracking.
+- Transactions, refunds, recurring occurrences, and loan payments are append-only. Correction and
+  void history, payroll statement components, reports, and export are follow-on features.

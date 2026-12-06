@@ -411,6 +411,8 @@ export function TransactionManagement() {
                   type="date"
                   name="transactionDate"
                   required
+                  max={localDateString(new Date())}
+                  min={isRefunding ? refundTarget.transactionDate : undefined}
                   value={transactionDate}
                   onChange={(event) => setTransactionDate(event.target.value)}
                 />

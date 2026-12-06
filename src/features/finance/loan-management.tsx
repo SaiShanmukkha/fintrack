@@ -354,6 +354,7 @@ export function LoanManagement() {
                 <input
                   name="originationDate"
                   type="date"
+                  max={localDateString(new Date())}
                   value={originationDate}
                   onChange={(event) => setOriginationDate(event.target.value)}
                   required
@@ -366,6 +367,7 @@ export function LoanManagement() {
                 <input
                   name="firstPaymentDate"
                   type="date"
+                  min={originationDate || undefined}
                   value={firstPaymentDate}
                   onChange={(event) => setFirstPaymentDate(event.target.value)}
                   required
@@ -605,6 +607,8 @@ export function LoanManagement() {
                           <input
                             name="transactionDate"
                             type="date"
+                            min={selectedPaymentLoan?.originationDate}
+                            max={localDateString(new Date())}
                             value={paymentDate}
                             onChange={(event) => setPaymentDate(event.target.value)}
                             required
