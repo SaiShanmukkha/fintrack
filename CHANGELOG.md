@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.2.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.1.0...fintrack-v0.2.0) (2026-12-06)
+
+
+### Features
+
+* base application setup and added responsive sample finance dashboard  ([#1](https://github.com/SaiShanmukkha/fintrack/issues/1)) ([cb23d2f](https://github.com/SaiShanmukkha/fintrack/commit/cb23d2fec2830be1a1903c276f254fdb4a94933c))
+
 ## [0.1.0] - Unreleased
 
 ### Added
