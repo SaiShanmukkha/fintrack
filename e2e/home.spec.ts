@@ -247,7 +247,7 @@ test('loan payments split interest from principal and update the cash account', 
   await page.getByRole('button', { name: 'Add a loan' }).click();
   await page.getByLabel(/loan name/i).fill(manualLoanName);
   await page.getByLabel(/lender/i).fill('Playwright Community Lender');
-  await page.getByLabel(/original principal/i).fill('50.00');
+  await page.getByRole('textbox', { name: /original principal/i }).fill('50.00');
   await page.getByLabel(/interest tracking/i).selectOption('manual');
   await page.getByRole('button', { name: 'Save loan' }).click();
   const manualLoan = page.locator('.loan-card').filter({ hasText: manualLoanName });
