@@ -1,4 +1,4 @@
-﻿import { expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 test('home page renders and remains usable on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -19,7 +19,148 @@ test('balance visibility can be toggled without changing the dashboard layout', 
   const balance = page.locator('.balance-amount');
   await expect(balance).toContainText('$18,420.50');
   await page.getByRole('button', { name: 'Hide balances' }).click();
-  await expect(balance).toHaveText('â€¢â€¢â€¢â€¢â€¢â€¢');
+  await expect(balance).toHaveText('Hidden');
   await page.getByRole('button', { name: 'Show balances' }).click();
   await expect(balance).toContainText('$18,420.50');
+});
+
+test('an account can be added and archived', async ({ page }) => {
+  const accountName = `Playwright checking ${Date.now()}`;
+  await page.goto('/accounts');
+  await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(accountName);
+  await page.getByLabel(/bank or institution/i).fill('Test Bank');
+  await page.getByLabel(/starting balance/i).fill('125.50');
+  await page.getByRole('button', { name: /save account/i }).click();
+  await expect(page.getByRole('heading', { name: accountName })).toBeVisible();
+  await page.getByRole('button', { name: 'Archive account' }).click();
+  await expect(page.getByText(`${accountName} was archived.`)).toBeVisible();
+});
+
+test('a category can be added and archived', async ({ page }) => {
+  const categoryName = `Pet care ${Date.now()}`;
+  await page.goto('/categories');
+  await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Expenses' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add category' }).click();
+  await page.getByLabel(/category name/i).fill(categoryName);
+  await page.getByRole('button', { name: /create category/i }).click();
+  await expect(page.getByText(categoryName)).toBeVisible();
+  await page.getByRole('button', { name: `Archive ${categoryName}` }).click();
+  await expect(page.getByText(`${categoryName} was archived.`)).toBeVisible();
+});
+
+test('income, expenses, and transfers update account balances', async ({ page }) => {
+  const checkingName = `Ledger checking ${Date.now()}`;
+  const savingsName = `Ledger savings ${Date.now()}`;
+  await page.goto('/accounts');
+
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(checkingName);
+  await page.getByLabel(/starting balance/i).fill('1000.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+  await expect(page.getByRole('heading', { name: checkingName })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(savingsName);
+  await page.getByLabel(/starting balance/i).fill('0.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+  await expect(page.getByRole('heading', { name: savingsName })).toBeVisible();
+
+  const accountResponse = await page.request.get('/api/accounts');
+  const { accounts } = await accountResponse.json();
+  const checking = accounts.find((account: { name: string }) => account.name === checkingName);
+  const savings = accounts.find((account: { name: string }) => account.name === savingsName);
+  const categoryResponse = await page.request.get('/api/categories');
+  const { categories } = await categoryResponse.json();
+  const groceries = categories.find(
+    (category: { name: string; type: string }) =>
+      category.name === 'Groceries' && category.type === 'expense',
+  );
+  const salary = categories.find(
+    (category: { name: string; type: string }) =>
+      category.name === 'Salary' && category.type === 'income',
+  );
+
+  await page.goto('/transactions');
+  await page.getByRole('button', { name: 'Add transaction' }).click();
+  await page.locator('select[name="accountId"]').selectOption(checking.id);
+  await page.locator('select[name="categoryId"]').selectOption(groceries.id);
+  await page.locator('input[name="amount"]').fill('25.00');
+  await page.locator('input[name="description"]').fill('Playwright groceries');
+  await page.getByRole('button', { name: /save transaction/i }).click();
+  await expect(page.getByText('Playwright groceries')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add transaction' }).click();
+  await page.locator('select[name="type"]').selectOption('income');
+  await page.locator('select[name="accountId"]').selectOption(checking.id);
+  await page.locator('select[name="categoryId"]').selectOption(salary.id);
+  await page.locator('input[name="amount"]').fill('500.00');
+  await page.locator('input[name="description"]').fill('Playwright paycheck');
+  await page.getByRole('button', { name: /save transaction/i }).click();
+  await expect(page.getByText('Playwright paycheck')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add transaction' }).click();
+  await page.locator('select[name="type"]').selectOption('transfer');
+  await page.locator('select[name="accountId"]').selectOption(checking.id);
+  await page.locator('select[name="destinationAccountId"]').selectOption(savings.id);
+  await page.locator('input[name="amount"]').fill('100.00');
+  await page.locator('input[name="description"]').fill('Playwright savings transfer');
+  await page.getByRole('button', { name: /save transaction/i }).click();
+  await expect(page.getByText('Playwright savings transfer')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Record refund for Playwright groceries' }).click();
+  await page.locator('input[name="amount"]').fill('10.00');
+  await page.locator('input[name="description"]').fill('Playwright grocery refund');
+  await page.getByRole('button', { name: 'Record refund' }).click();
+  await expect(page.getByText('Playwright grocery refund')).toBeVisible();
+
+  await page.goto('/accounts');
+  const checkingCard = page.locator('.account-card').filter({ hasText: checkingName });
+  const savingsCard = page.locator('.account-card').filter({ hasText: savingsName });
+  await expect(checkingCard.locator('.account-card-bottom strong')).toHaveText('$1,385.00');
+  await expect(savingsCard.locator('.account-card-bottom strong')).toHaveText('$100.00');
+});
+
+test('a recurring payment is recorded once and advances its due date', async ({ page }) => {
+  const checkingName = `Recurring checking ${Date.now()}`;
+  await page.goto('/accounts');
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(checkingName);
+  await page.getByLabel(/starting balance/i).fill('1000.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+
+  const accountResponse = await page.request.get('/api/accounts');
+  const { accounts } = await accountResponse.json();
+  const account = accounts.find((item: { name: string }) => item.name === checkingName);
+  const categoryResponse = await page.request.get('/api/categories');
+  const { categories } = await categoryResponse.json();
+  const housing = categories.find(
+    (item: { name: string; type: string }) => item.name === 'Housing' && item.type === 'expense',
+  );
+
+  await page.goto('/recurring');
+  await expect(page.getByRole('heading', { name: 'Recurring payments' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a schedule' }).click();
+  await page.getByLabel(/schedule name/i).fill('Playwright rent');
+  await page.locator('select[name="accountId"]').selectOption(account.id);
+  await page.locator('select[name="categoryId"]').selectOption(housing.id);
+  await page.locator('input[name="amount"]').fill('200.00');
+  await page.getByRole('button', { name: /create schedule/i }).click();
+  const schedule = page.locator('.recurring-card').filter({ hasText: 'Playwright rent' });
+  await expect(schedule).toBeVisible();
+  await schedule.getByRole('button', { name: 'Record payment' }).click();
+  await expect(
+    page.getByText('Playwright rent was added to your transaction history.'),
+  ).toBeVisible();
+  await expect(schedule.getByText(/Last recorded/)).toBeVisible();
+  await schedule.getByRole('button', { name: 'Pause' }).click();
+  await expect(schedule.getByText('paused')).toBeVisible();
+  await schedule.getByRole('button', { name: 'Resume' }).click();
+  await expect(schedule.getByText('active')).toBeVisible();
+
+  await page.goto('/accounts');
+  const accountCard = page.locator('.account-card').filter({ hasText: checkingName });
+  await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$800.00');
 });

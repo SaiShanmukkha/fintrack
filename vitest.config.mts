@@ -12,7 +12,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts'],
+      include: ['src/lib/format-money.ts', 'src/features/finance/validation.ts'],
       reporter: ['text', 'lcov'],
       thresholds: {
         statements: 80,

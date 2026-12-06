@@ -4,22 +4,32 @@ type IconName =
   | 'activity'
   | 'arrow-down'
   | 'arrow-up'
+  | 'bag'
+  | 'basket'
+  | 'bolt'
   | 'bell'
+  | 'briefcase'
+  | 'car'
   | 'calendar'
   | 'cards'
   | 'chart'
   | 'check'
   | 'chevron-down'
+  | 'coffee'
   | 'credit-card'
   | 'dots'
   | 'grid'
+  | 'heart'
   | 'help'
   | 'hide'
+  | 'home'
   | 'menu'
   | 'more'
   | 'plus'
   | 'receipt'
+  | 'repeat'
   | 'search'
+  | 'shield'
   | 'settings'
   | 'sparkle'
   | 'wallet';
@@ -28,12 +38,17 @@ const icons: Record<IconName, ReactNode> = {
   activity: <path d="M3 12h4l3-8 4 16 3-8h4" />,
   'arrow-down': <path d="M12 5v14m-7-5 7 7 7-7" />,
   'arrow-up': <path d="M12 19V5m-7 5 7-7 7 7" />,
+  bag: <path d="M5 8h14l1 13H4L5 8Zm4 0a3 3 0 0 1 6 0" />,
+  basket: <path d="m4 10 2 10h12l2-10H4Zm4 0 4-7 4 7m-4 3v4m-4-4 .5 4m7.5-4-.5 4" />,
+  bolt: <path d="m13 2-3 9h7L9 22l2-9H5l8-11Z" />,
   bell: (
     <>
       <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
       <path d="M10 21h4" />
     </>
   ),
+  briefcase: <path d="M3 8h18v12H3zM8 8V5h8v3M3 12h18m-11 0v2h4v-2" />,
+  car: <path d="m5 11 2-5h10l2 5m-15 0h16l1 7h-3v-2H6v2H3l1-7Zm2 0h10" />,
   calendar: (
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -49,6 +64,9 @@ const icons: Record<IconName, ReactNode> = {
   chart: <path d="M4 19V5m0 14h17M8 15l4-4 3 2 5-6" />,
   check: <path d="m5 12 4 4L19 6" />,
   'chevron-down': <path d="m6 9 6 6 6-6" />,
+  coffee: (
+    <path d="M5 8h12v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Zm12 2h2a2 2 0 0 1 0 4h-2M8 4v2m4-2v2m4-2v2" />
+  ),
   'credit-card': (
     <>
       <rect x="2.5" y="4.5" width="19" height="15" rx="2" />
@@ -70,12 +88,16 @@ const icons: Record<IconName, ReactNode> = {
       <rect x="3" y="13" width="8" height="8" rx="2" />
     </>
   ),
+  heart: (
+    <path d="M20.8 8.8c0 5.2-8.8 11-8.8 11s-8.8-5.8-8.8-11a4.6 4.6 0 0 1 8.8-1.7 4.6 4.6 0 0 1 8.8 1.7Z" />
+  ),
   help: (
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M9.6 9a2.5 2.5 0 1 1 4.3 1.7c-1.1 1.1-1.9 1.4-1.9 3.3M12 17h.01" />
     </>
   ),
+  home: <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z" />,
   hide: (
     <>
       <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" />
@@ -97,12 +119,14 @@ const icons: Record<IconName, ReactNode> = {
       <path d="M9 8h6M9 12h6M9 16h3" />
     </>
   ),
+  repeat: <path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3" />,
   search: (
     <>
       <circle cx="10.8" cy="10.8" r="6.8" />
       <path d="m16 16 4.5 4.5" />
     </>
   ),
+  shield: <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Zm-3-11 2 2 4-4" />,
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />

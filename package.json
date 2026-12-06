@@ -16,7 +16,7 @@
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "vitest run --config vitest.config.mts",
     "test:unit:coverage": "vitest run --config vitest.config.mts --coverage",
-    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "test:integration": "node --env-file-if-exists=.env ./node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:install": "playwright install chromium",

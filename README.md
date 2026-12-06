@@ -50,6 +50,11 @@ to recreate the disposable local realm, stop Compose and remove only the
 [the identity and observability guide](docs/identity-and-observability.md) for the role boundary,
 server-side authorization rules, and logging fields.
 
+The Accounts and Categories screens persist owner-scoped records in MongoDB, create schema version 1
+through the migration ledger, and support archive/restore. Until the app's Keycloak login adapter is
+implemented, these finance APIs intentionally work only in local development as a single admin user
+and fail closed in production. See [the finance data model](docs/finance-data-model.md).
+
 MinIO Community Edition is included only as a pinned local S3-compatibility target. The upstream
 [repository is archived](https://github.com/minio/minio), and its published container image is no
 longer anonymously pullable. Compose builds the pinned community release from source using the
@@ -98,3 +103,6 @@ public in Docker Hub before the first release image is published.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR workflow and
 [docs/branch-protection.md](docs/branch-protection.md) for main-branch rules.
+
+The first finance data model, migration policy, and current authentication boundary are documented
+in [docs/finance-data-model.md](docs/finance-data-model.md).

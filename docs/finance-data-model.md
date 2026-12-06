@@ -1,0 +1,109 @@
+# Finance data model: accounts and categories
+
+The finance schema introduces owner-scoped accounts, transaction categories, and a transaction
+ledger. MongoDB collections are created through the ordered `schema_migrations` ledger; startup does
+not silently rewrite financial documents.
+
+## Identity boundary
+
+Every record stores `ownerId`, which will be the verified Keycloak subject (`sub`) once the app
+authentication adapter is connected. During local development only, the API uses the fixed
+`local-development-user` principal with the `fintrack-admin` role. Finance API access fails closed
+outside development until verified Keycloak claims are wired in. Never change this guard into a
+client-supplied owner ID.
+
+## Accounts (`schemaVersion: 1`)
+
+- `ownerId`, `name`, and `normalizedName` scope and uniquely identify an account for its owner.
+- `type` is one of checking, savings, cash, credit card, investment, or other.
+- `currency` is an uppercase ISO currency code. The current UI offers USD, CAD, EUR, GBP, INR, and
+  JPY; adding currencies requires validating their minor-unit exponent and formatting behavior.
+- `openingBalanceMinorUnits` is a safe integer in the account currency's minor unit. Overdrafts and
+  credit-card amounts owed are stored as negative balances; the form asks for the positive amount owed
+  for credit cards.
+- `archived`, `createdAt`, and `updatedAt` support reversible retirement and audit-friendly ordering.
+
+Indexes enforce a unique normalized account name per owner and support active-account listing. The
+opening balance is immutable after account creation. The current balance is calculated from the
+opening balance and ledger movements. Reports must group balances by currency instead of adding unlike
+currencies.
+
+## Categories (`schemaVersion: 1`)
+
+- `ownerId`, `name`, `normalizedName`, and `type` identify the category. `type` is `income` or
+  `expense`; the unique index permits the same label once in each direction.
+- `icon` and `color` come from server-side allowlists, so arbitrary markup or CSS cannot enter the UI.
+- `isDefault` marks the standard categories seeded idempotently for each owner, including salary,
+  stock compensation, housing, internet, shared household supplies, utilities, health insurance,
+  retirement contributions, transportation, and recurring subscriptions. Defaults can be
+  renamed or archived, but are never hard-deleted.
+- `archived`, `createdAt`, and `updatedAt` support reversible retirement while preserving future
+  transaction references.
+
+## Transactions (`schemaVersion: 1`)
+
+- Migration `0002-transaction-ledger` adds an owner-scoped `transactions` collection with indexes for
+  newest-first history and account activity. Migration `0003-transaction-idempotency` adds a unique
+  per-owner request key and backfills any legacy entries before enforcing it. Migration
+  `0004-linked-refunds` adds refund linkage and the original expense's refunded amount counter.
+- Income, expense, transfer, and refund are distinct transaction types. Amounts are always positive integer
+  minor units; type determines how the entry affects balances.
+- Income and expense entries reference an active account and an active category owned by the same
+  principal. Category type must match the transaction type.
+- A transfer references two different active accounts owned by the same principal and currently
+  requires the same currency. It is stored once, debits its source account, credits its destination,
+  and does not count as income or spending.
+- A refund is an append-only entry linked to an existing expense. Partial refunds are allowed, but
+  the total cannot exceed the original expense. The write atomically reserves the refundable amount
+  and inserts the refund in a MongoDB transaction, so concurrent requests cannot over-refund. The
+  refund credits an active same-currency account and inherits the original expense category so
+  reporting can subtract refunded amounts from spending. Repeated requests use owner-scoped
+  idempotency keys.
+- Transactions carry a UTC calendar date, description, optional note, inherited account currency, and
+  schema version. Create requests carry an idempotency key so retries do not create duplicate ledger
+  entries. List results are owner-scoped, filterable, and paginated at 25 entries per page.
+- Entries are currently append-only. Correction/void history and payroll statement components are
+  follow-on work. Until payroll components exist, use the net paycheck as income or
+  record gross pay and deductions as separate entries consistently to avoid double counting.
+
+## Recurring schedules (`schemaVersion: 1`)
+
+- Migration `0005-recurring-schedules` creates owner-scoped recurring schedules and adds nullable
+  schedule linkage and due-occurrence date fields to transactions. Existing transactions are
+  backfilled with null links. Migration `0006-recurring-schedule-idempotency` backfills request keys
+  for schedules that predate schedule-creation idempotency and enforces a unique per-owner key.
+- Schedules represent recurring income or expense entries, with an account, matching category,
+  positive amount in the account currency, cadence, first due date, next due date, and active/paused
+  state. Transfers are excluded because moving money between accounts is not a bill or income event.
+- Weekly, biweekly, monthly, quarterly, and yearly cadences are supported. Monthly cadences retain
+  their original day when a month is shorter (for example, a January 31 schedule is due February 28
+  and then March 31). Yearly schedules retain their original month and day, clamped for leap years.
+- A schedule never moves money automatically. The user records each occurrence; the schedule
+  advance and transaction insert commit in the same MongoDB transaction. Only a due occurrence can
+  be recorded, and the expected due date is checked to prevent duplicate clicks from recording the
+  next period accidentally. Idempotency keys protect request retries, and a unique occurrence index
+  provides a second duplicate guard.
+- Pausing preserves the next due date. Recording is blocked while the linked account or category is
+  archived. Due schedules can be recorded one occurrence at a time, which makes overdue periods
+  visible rather than silently skipping them.
+
+## Migration and compatibility policy
+
+Migrations `0001-accounts-and-categories` and `0002-transaction-ledger` create MongoDB document
+validators and indexes, then record their application in `schema_migrations`. Documents carry their
+own `schemaVersion` so unrelated collections can evolve independently. Future changes should be
+additive and use a new ordered migration; deploy readers that tolerate old and new shapes before
+migrating existing data.
+
+Money stays in integer minor units; display formatting is separate. Never use binary floating point
+for arithmetic or sum balances across currencies. Keep transaction, refund, and loan records as
+separate ledger events rather than mutating an account's opening balance after activity begins.
+
+## Current limitations
+
+- The local development identity is for a single developer only. Keycloak-backed authentication and
+  viewer-role enforcement must be completed before production finance data is enabled.
+- Accounts support archive/restore. Their current balance is derived from the opening balance and
+  transactions; opening balances are not edited after account creation.
+- Category changes are server-validated and owner-scoped. Historical references and reporting rules
+  will be added with transaction tracking.

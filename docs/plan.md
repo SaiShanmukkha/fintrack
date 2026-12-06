@@ -137,15 +137,24 @@ Once the repo checks and release path are in place:
 
 1. App shell, responsive navigation, design system, and sample-data dashboard.
 2. Accounts and categories.
-3. Income and expense transactions, including salary components and deductions.
-4. Refunds and transaction corrections.
-5. Recurring payments and reminders.
+3. Income, expense, and same-currency account transfers (basic append-only ledger implemented;
+   payroll statement components remain follow-up work).
+4. Linked partial refunds (implemented); transaction corrections remain follow-up work.
+5. Recurring income/expense schedules with manual occurrence recording (implemented); push/email
+   reminders remain follow-up work.
 6. Loans, interest assumptions, and repayment tracking.
 7. Reports, analytics, and export.
 8. Shared users and fine-grained permissions.
 9. Receipt storage and AI-assisted extraction with user review.
 
 Each feature should include its data model, migration, permission rules, form and empty states, tests, and documentation in the same feature sequence.
+
+Accounts and categories are persisted in owner-scoped collections with ordered migration `0001` and
+reversible archiving. Transactions add migrations `0002` through `0004`, income and expense entries,
+same-currency account transfers, filtered/paginated history, linked partial refunds, and balances
+derived from opening balances plus ledger movements, with per-request idempotency. Corrections/void
+history and payroll components remain follow-on features. Recurring schedules use migrations `0005`
+and `0006`, support income and expenses, and advance only when a user records the due occurrence.
 
 ## Initial implementation scope
 

@@ -2,17 +2,20 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { formatMoney } from '@/lib/format-money';
 import { DashboardIcon } from './dashboard-icon';
 
 const navItems = [
-  { label: 'Overview', icon: 'grid', active: true },
-  { label: 'Transactions', icon: 'activity' },
-  { label: 'Accounts', icon: 'wallet' },
-  { label: 'Recurring', icon: 'calendar' },
+  { label: 'Overview', icon: 'grid', href: '/' },
+  { label: 'Accounts', icon: 'wallet', href: '/accounts' },
+  { label: 'Categories', icon: 'receipt', href: '/categories' },
+  { label: 'Transactions', icon: 'activity', href: '/transactions' },
+  { label: 'Recurring', icon: 'calendar', href: '/recurring' },
   { label: 'Loans', icon: 'credit-card' },
   { label: 'Reports', icon: 'chart' },
 ] as const;
+const mobileNavItems = [navItems[0], navItems[1], navItems[2], navItems[3], navItems[4]] as const;
 
 const transactions = [
   {
@@ -102,11 +105,11 @@ function money(minorUnits: number) {
 }
 
 function NavIcon({ item }: { item: (typeof navItems)[number] }) {
-  if (item.icon === 'credit-card') return <DashboardIcon name="credit-card" />;
   return <DashboardIcon name={item.icon} />;
 }
 
 export function Dashboard() {
+  const pathname = usePathname();
   const [showBalances, setShowBalances] = useState(true);
   const [notice, setNotice] = useState('');
   const displayMoney = (value: number) => (showBalances ? money(value) : 'Hidden');
@@ -136,16 +139,16 @@ export function Dashboard() {
         <nav className="primary-nav" aria-label="Finance sections">
           <p className="nav-caption">WORKSPACE</p>
           {navItems.map((item) =>
-            item.label === 'Overview' ? (
-              <a
-                className="nav-item is-active"
-                href="#overview"
-                aria-current="page"
+            'href' in item ? (
+              <Link
+                className={`nav-item ${pathname === item.href ? 'is-active' : ''}`}
+                href={item.href}
+                aria-current={pathname === item.href ? 'page' : undefined}
                 key={item.label}
               >
                 <NavIcon item={item} />
                 <span>{item.label}</span>
-              </a>
+              </Link>
             ) : (
               <span
                 className="nav-item is-disabled"
@@ -177,7 +180,7 @@ export function Dashboard() {
             <span className="help-progress">
               <i />
             </span>
-            <small>Getting started Â· 1 of 5</small>
+            <small>Getting started - 1 of 5</small>
           </div>
           <button
             className="profile-button"
@@ -206,14 +209,14 @@ export function Dashboard() {
           <label className="search-field">
             <DashboardIcon name="search" size={17} />
             <input aria-label="Search" placeholder="Search anything..." />
-            <kbd>âŒ˜ K</kbd>
+            <kbd>Ctrl K</kbd>
           </label>
           <span className="topbar-divider" />
           <button
             className="icon-button notification-button"
             type="button"
             aria-label="Notifications"
-            onClick={() => setNotice('Youâ€™re all caught up.')}
+            onClick={() => setNotice('You are all caught up.')}
           >
             <DashboardIcon name="bell" size={19} />
             <i />
@@ -231,8 +234,8 @@ export function Dashboard() {
         <main className="dashboard-main" id="overview">
           <div className="sample-banner">
             <span className="sample-dot" /> SAMPLE DASHBOARD{' '}
-            <span className="sample-divider">Â·</span> Your financial data hasn&apos;t been
-            connected yet
+            <span className="sample-divider">|</span> Your financial data hasn&apos;t been connected
+            yet
           </div>
 
           <section className="page-heading">
@@ -241,19 +244,15 @@ export function Dashboard() {
               <h1>
                 Good morning, Sarah{' '}
                 <span className="wave" aria-hidden="true">
-                  âœ¦
+                  <DashboardIcon name="sparkle" size={16} />
                 </span>
               </h1>
               <p className="heading-subtitle">Here&apos;s what&apos;s happening with your money.</p>
             </div>
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => setNotice('Transaction entry is coming in the next feature.')}
-            >
+            <Link className="primary-button" href="/transactions">
               <DashboardIcon name="plus" size={18} />
               <span>New transaction</span>
-            </button>
+            </Link>
           </section>
 
           <section className="summary-grid" aria-label="Financial summary">
@@ -278,7 +277,7 @@ export function Dashboard() {
               </div>
               <p className="balance-amount">{displayMoney(1842050)}</p>
               <p className="balance-description">
-                Across 3 accounts <span>Â·</span> updated just now
+                Across 3 accounts <span>|</span> updated just now
               </p>
               <div className="balance-bottomline">
                 <span className="balance-change">
@@ -319,7 +318,7 @@ export function Dashboard() {
               </div>
               <p className="metric-amount">{displayMoney(524000)}</p>
               <div className="metric-foot">
-                <span className="trend-positive">â†— 12.5%</span>
+                <span className="trend-positive">12.5% more</span>
                 <span>vs. last month</span>
               </div>
               <div className="mini-bars income-bars" aria-hidden="true">
@@ -357,7 +356,7 @@ export function Dashboard() {
               </div>
               <p className="metric-amount">{displayMoney(218400)}</p>
               <div className="metric-foot">
-                <span className="trend-positive">â†“ 4.3%</span>
+                <span className="trend-positive">4.3% lower</span>
                 <span>vs. last month</span>
               </div>
               <div className="mini-bars spending-bars" aria-hidden="true">
@@ -499,9 +498,9 @@ export function Dashboard() {
               <button
                 className="text-link"
                 type="button"
-                onClick={() => setNotice('Your full spending report will be available soon.')}
+                onClick={() => setNotice('You are all caught up.')}
               >
-                View spending report <span aria-hidden="true">â†’</span>
+                View spending report <span aria-hidden="true">&gt;</span>
               </button>
             </article>
           </section>
@@ -513,15 +512,9 @@ export function Dashboard() {
                   <h2>Recent activity</h2>
                   <p>Your latest transactions</p>
                 </div>
-                <button
-                  className="text-link panel-link"
-                  type="button"
-                  onClick={() =>
-                    setNotice('Your full transaction list is coming in the next feature.')
-                  }
-                >
-                  See all <span aria-hidden="true">â†’</span>
-                </button>
+                <Link className="text-link panel-link" href="/transactions">
+                  See all <span aria-hidden="true">&gt;</span>
+                </Link>
               </div>
               <div className="transaction-list">
                 {transactions.map((transaction) => (
@@ -532,14 +525,14 @@ export function Dashboard() {
                     <span className="transaction-info">
                       <strong>{transaction.merchant}</strong>
                       <small>
-                        {transaction.category} <i>Â·</i> {transaction.date}
+                        {transaction.category} <i>|</i> {transaction.date}
                       </small>
                     </span>
                     <span className="transaction-account">{transaction.account}</span>
                     <strong
                       className={`transaction-amount ${transaction.amount > 0 ? 'positive' : ''}`}
                     >
-                      {transaction.amount > 0 ? '+' : 'âˆ’'}
+                      {transaction.amount > 0 ? '+' : '-'}
                       {displayMoney(Math.abs(transaction.amount))}
                     </strong>
                   </div>
@@ -593,29 +586,17 @@ export function Dashboard() {
       </div>
 
       <nav className="mobile-nav" aria-label="Mobile finance navigation">
-        {navItems.slice(0, 4).map((item) =>
-          item.label === 'Overview' ? (
-            <a
-              className="mobile-nav-item is-active"
-              href="#overview"
-              aria-current="page"
-              key={item.label}
-            >
-              <NavIcon item={item} />
-              <span>{item.label}</span>
-            </a>
-          ) : (
-            <span
-              className="mobile-nav-item is-disabled"
-              aria-disabled="true"
-              title={`${item.label} coming soon`}
-              key={item.label}
-            >
-              <NavIcon item={item} />
-              <span>{item.label}</span>
-            </span>
-          ),
-        )}
+        {mobileNavItems.map((item) => (
+          <Link
+            className={`mobile-nav-item ${pathname === item.href ? 'is-active' : ''}`}
+            href={item.href}
+            aria-current={pathname === item.href ? 'page' : undefined}
+            key={item.label}
+          >
+            <NavIcon item={item} />
+            <span>{item.label}</span>
+          </Link>
+        ))}
       </nav>
 
       {notice && (
@@ -625,7 +606,7 @@ export function Dashboard() {
           </span>
           {notice}
           <button type="button" aria-label="Dismiss notification" onClick={() => setNotice('')}>
-            Ã—
+            x
           </button>
         </div>
       )}
@@ -636,12 +617,12 @@ export function Dashboard() {
 function TransactionSymbol({ symbol }: { symbol: string }) {
   if (symbol === 'basket') return <DashboardIcon name="cards" size={18} />;
   if (symbol === 'briefcase') return <DashboardIcon name="wallet" size={18} />;
-  if (symbol === 'coffee') return <span aria-hidden="true">â˜•</span>;
-  return <span aria-hidden="true">ÏŸ</span>;
+  if (symbol === 'coffee') return <span aria-hidden="true">C</span>;
+  return <span aria-hidden="true">+</span>;
 }
 
 function UpcomingSymbol({ symbol }: { symbol: string }) {
-  if (symbol === 'home') return <span aria-hidden="true">âŒ‚</span>;
-  if (symbol === 'wifi') return <span aria-hidden="true">âŒ</span>;
-  return <span aria-hidden="true">â™¡</span>;
+  if (symbol === 'home') return <span aria-hidden="true">H</span>;
+  if (symbol === 'wifi') return <span aria-hidden="true">W</span>;
+  return <span aria-hidden="true">+</span>;
 }
