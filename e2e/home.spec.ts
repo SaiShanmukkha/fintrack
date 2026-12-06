@@ -202,3 +202,49 @@ test('a recurring payment is recorded once and advances its due date', async ({ 
   const accountCard = page.locator('.account-card').filter({ hasText: checkingName });
   await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$800.00');
 });
+
+test('loan payments split interest from principal and update the cash account', async ({
+  page,
+}) => {
+  const accountName = `Loan checking ${Date.now()}`;
+  const loanName = `Playwright auto loan ${Date.now()}`;
+  await page.goto('/accounts');
+  await waitForAccountsToLoad(page);
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(accountName);
+  await page.getByLabel(/starting balance/i).fill('1000.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+  await expect(page.getByRole('heading', { name: accountName })).toBeVisible();
+
+  const accountResponse = await page.request.get('/api/accounts');
+  const { accounts } = await accountResponse.json();
+  const account = accounts.find((item: { name: string }) => item.name === accountName);
+
+  await page.goto('/loans');
+  await expect(page.getByText('Loading your loans')).toBeHidden();
+  await page.getByRole('button', { name: 'Add a loan' }).click();
+  await page.getByLabel(/loan name/i).fill(loanName);
+  await page.getByLabel(/lender/i).fill('Playwright Credit Union');
+  await page.getByRole('textbox', { name: /original principal/i }).fill('1000.00');
+  await page.getByLabel(/annual rate/i).fill('12');
+  await page.getByLabel(/term \(months\)/i).fill('12');
+  await page.getByRole('button', { name: 'Save loan' }).click();
+  const loan = page.locator('.loan-card').filter({ hasText: loanName });
+  await expect(loan).toBeVisible();
+
+  await loan.getByRole('button', { name: 'Record payment' }).click();
+  await loan.locator('select[name="accountId"]').selectOption(account.id);
+  await loan.locator('input[name="amount"]').fill('100.00');
+  await loan.getByRole('button', { name: 'Save payment' }).click();
+  await expect(page.getByText(`Payment recorded for ${loanName}.`)).toBeVisible();
+  await expect(loan.locator('.loan-card-balance strong')).toHaveText('$910.00');
+
+  await loan.getByRole('button', { name: 'Payment history' }).click();
+  await expect(loan.locator('.loan-history')).toContainText('$90.00 principal');
+  await expect(loan.locator('.loan-history')).toContainText('$10.00 interest');
+
+  await page.goto('/accounts');
+  await waitForAccountsToLoad(page);
+  const accountCard = page.locator('.account-card').filter({ hasText: accountName });
+  await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$900.00');
+});

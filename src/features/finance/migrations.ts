@@ -9,6 +9,7 @@ function transactionValidator(
   includeIdempotencyKey: boolean,
   includeRefundFields = false,
   includeRecurringFields = false,
+  includeLoanPaymentFields = false,
 ): Document {
   const required = [
     'ownerId',
@@ -26,6 +27,7 @@ function transactionValidator(
     ...(includeIdempotencyKey ? ['idempotencyKey', 'idempotencyFingerprint'] : []),
     ...(includeRefundFields ? ['refundOfTransactionId', 'refundedMinorUnits'] : []),
     ...(includeRecurringFields ? ['recurringScheduleId', 'recurringDueDate'] : []),
+    ...(includeLoanPaymentFields ? ['loanId', 'principalMinorUnits', 'interestMinorUnits'] : []),
   ];
   return {
     $jsonSchema: {
@@ -34,9 +36,13 @@ function transactionValidator(
       properties: {
         ownerId: { bsonType: 'string', minLength: 1 },
         type: {
-          enum: includeRefundFields
-            ? ['income', 'expense', 'transfer', 'refund']
-            : ['income', 'expense', 'transfer'],
+          enum: [
+            'income',
+            'expense',
+            'transfer',
+            ...(includeRefundFields ? ['refund'] : []),
+            ...(includeLoanPaymentFields ? ['loan-payment'] : []),
+          ],
         },
         ...(includeIdempotencyKey
           ? {
@@ -54,6 +60,13 @@ function transactionValidator(
           ? {
               recurringScheduleId: { bsonType: ['objectId', 'null'] },
               recurringDueDate: { bsonType: ['date', 'null'] },
+            }
+          : {}),
+        ...(includeLoanPaymentFields
+          ? {
+              loanId: { bsonType: ['objectId', 'null'] },
+              principalMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 0 },
+              interestMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 0 },
             }
           : {}),
         accountId: { bsonType: 'objectId' },
@@ -553,5 +566,124 @@ export async function applyFinanceMigrations(db: Db): Promise<void> {
       { ownerId: 1, idempotencyKey: 1 },
       { unique: true, name: 'recurring_owner_idempotency_unique' },
     );
+  });
+
+  await applyMigration(db, '0007-loans-and-payment-ledger', 7, async () => {
+    const transactions = db.collection<{ _id: import('mongodb').ObjectId }>('transactions');
+    const legacyTransactions = await transactions
+      .find(
+        {
+          $or: [
+            { loanId: { $exists: false } },
+            { principalMinorUnits: { $exists: false } },
+            { interestMinorUnits: { $exists: false } },
+          ],
+        },
+        { projection: { _id: 1 } },
+      )
+      .toArray();
+    if (legacyTransactions.length) {
+      await transactions.bulkWrite(
+        legacyTransactions.map(({ _id }) => ({
+          updateOne: {
+            filter: { _id },
+            update: {
+              $set: { loanId: null, principalMinorUnits: 0, interestMinorUnits: 0 },
+            },
+          },
+        })),
+        { ordered: false },
+      );
+    }
+    await db.command({
+      collMod: 'transactions',
+      validator: transactionValidator(true, true, true, true),
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+    await transactions.createIndex(
+      { ownerId: 1, loanId: 1, transactionDate: -1, _id: -1 },
+      { name: 'transactions_owner_loan_date' },
+    );
+
+    const loanSchema = {
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'lender',
+            'type',
+            'currency',
+            'originalPrincipalMinorUnits',
+            'outstandingPrincipalMinorUnits',
+            'annualRateBasisPoints',
+            'termMonths',
+            'paymentDayOfMonth',
+            'interestMethod',
+            'originationDate',
+            'nextPaymentDate',
+            'status',
+            'idempotencyKey',
+            'idempotencyFingerprint',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            lender: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            type: { enum: ['mortgage', 'auto', 'student', 'personal', 'credit-line', 'other'] },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            originalPrincipalMinorUnits: {
+              bsonType: ['int', 'long', 'double'],
+              minimum: 1,
+            },
+            outstandingPrincipalMinorUnits: {
+              bsonType: ['int', 'long', 'double'],
+              minimum: 0,
+            },
+            annualRateBasisPoints: {
+              bsonType: ['int', 'long', 'double', 'null'],
+              minimum: 0,
+              maximum: 100_000,
+            },
+            termMonths: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1, maximum: 600 },
+            paymentDayOfMonth: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 31 },
+            interestMethod: { enum: ['fixed-apr', 'manual'] },
+            originationDate: { bsonType: 'date' },
+            nextPaymentDate: { bsonType: 'date' },
+            status: { enum: ['active', 'paid-off'] },
+            idempotencyKey: { bsonType: 'string', minLength: 36, maxLength: 36 },
+            idempotencyFingerprint: { bsonType: 'string', minLength: 64, maxLength: 64 },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+      validationLevel: 'strict',
+      validationAction: 'error',
+    };
+    try {
+      await db.createCollection('loans', loanSchema);
+    } catch (error) {
+      if ((error as { code?: number }).code !== 48) throw error;
+      await db.command({ collMod: 'loans', ...loanSchema });
+    }
+    await db
+      .collection('loans')
+      .createIndex(
+        { ownerId: 1, status: 1, updatedAt: -1 },
+        { name: 'loans_owner_status_updated' },
+      );
+    await db
+      .collection('loans')
+      .createIndex(
+        { ownerId: 1, idempotencyKey: 1 },
+        { unique: true, name: 'loans_owner_idempotency_unique' },
+      );
   });
 }

@@ -6,11 +6,14 @@ import {
   categoryExistsForOwner,
   createAccount,
   createCategory,
+  createLoan,
+  createLoanPayment,
   createRecurringSchedule,
   createRefund,
   createTransaction,
   listAccounts,
   listCategories,
+  listLoans,
   listRecurringSchedules,
   listTransactions,
   recordRecurringPayment,
@@ -31,6 +34,7 @@ describe('finance repositories against MongoDB', () => {
       db.collection('categories').deleteMany({ ownerId }),
       db.collection('transactions').deleteMany({ ownerId }),
       db.collection('recurring_schedules').deleteMany({ ownerId }),
+      db.collection('loans').deleteMany({ ownerId }),
     ]);
     await closeDatabaseConnection();
   });
@@ -249,6 +253,45 @@ describe('finance repositories against MongoDB', () => {
       ),
     ).rejects.toThrow('paused or unavailable');
     expect(await setRecurringScheduleStatus(ownerId, schedule.id, 'active')).toBe(true);
+    const loanInput = {
+      name: 'Auto loan',
+      lender: 'Local credit union',
+      type: 'auto',
+      currency: 'USD',
+      principal: '1000.00',
+      annualRatePercent: '12.00',
+      termMonths: 12,
+      interestMethod: 'fixed-apr',
+      originationDate: new Date('2026-04-01T00:00:00.000Z'),
+      firstPaymentDate: new Date('2026-05-31T00:00:00.000Z'),
+    } as const;
+    const loan = await createLoan(ownerId, loanInput, randomUUID());
+    expect(await listLoans(`${ownerId}-other`)).toEqual([]);
+    const loanPaymentInput = {
+      accountId: account.id,
+      amount: '100.00',
+      description: 'Auto loan payment',
+      notes: '',
+      transactionDate: new Date('2026-05-31T00:00:00.000Z'),
+    } as const;
+    const loanPaymentKey = randomUUID();
+    const loanPayment = await createLoanPayment(ownerId, loan.id, loanPaymentInput, loanPaymentKey);
+    expect((await createLoanPayment(ownerId, loan.id, loanPaymentInput, loanPaymentKey)).id).toBe(
+      loanPayment.id,
+    );
+    expect(loanPayment).toMatchObject({
+      type: 'loan-payment',
+      loanId: loan.id,
+      principalMinorUnits: 9000,
+      interestMinorUnits: 1000,
+      amountMinorUnits: 10000,
+    });
+    expect((await listLoans(ownerId))[0]).toMatchObject({
+      outstandingPrincipalMinorUnits: 91000,
+      totalInterestPaidMinorUnits: 1000,
+      nextPaymentDate: '2026-06-30',
+      paymentDayOfMonth: 31,
+    });
     await createTransaction(
       ownerId,
       {
@@ -264,12 +307,12 @@ describe('finance repositories against MongoDB', () => {
     );
     const updatedAccounts = await listAccounts(ownerId);
     expect(updatedAccounts.find((item) => item.id === account.id)?.currentBalanceMinorUnits).toBe(
-      129775,
+      119775,
     );
     expect(updatedAccounts.find((item) => item.id === savings.id)?.currentBalanceMinorUnits).toBe(
       10000,
     );
-    expect((await listTransactions(ownerId)).total).toBe(8);
+    expect((await listTransactions(ownerId)).total).toBe(9);
     expect(await listRecurringSchedules(`${ownerId}-other`)).toEqual([]);
     expect((await listTransactions(`${ownerId}-other`, { type: 'refund' })).total).toBe(0);
     expect((await listTransactions(`${ownerId}-other`)).total).toBe(0);
@@ -283,7 +326,7 @@ describe('finance repositories against MongoDB', () => {
       (await listAccounts(ownerId, true)).find((item) => item.id === account.id),
     ).toMatchObject({
       archived: true,
-      currentBalanceMinorUnits: 129775,
+      currentBalanceMinorUnits: 119775,
     });
     expect(await setAccountArchived(ownerId, account.id, false)).toBe(true);
     expect(await listAccounts(ownerId)).toHaveLength(2);

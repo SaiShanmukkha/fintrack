@@ -12,10 +12,17 @@ const navItems = [
   { label: 'Categories', icon: 'receipt', href: '/categories' },
   { label: 'Transactions', icon: 'activity', href: '/transactions' },
   { label: 'Recurring', icon: 'calendar', href: '/recurring' },
-  { label: 'Loans', icon: 'credit-card' },
+  { label: 'Loans', icon: 'credit-card', href: '/loans' },
   { label: 'Reports', icon: 'chart' },
 ] as const;
-const mobileNavItems = [navItems[0], navItems[1], navItems[2], navItems[3], navItems[4]] as const;
+const mobileNavItems = [
+  navItems[0],
+  navItems[1],
+  navItems[2],
+  navItems[3],
+  navItems[4],
+  navItems[5],
+] as const;
 
 const transactions = [
   {

@@ -493,6 +493,7 @@ export function TransactionManagement() {
               <option value="expense">Expenses</option>
               <option value="transfer">Transfers</option>
               <option value="refund">Refunds</option>
+              <option value="loan-payment">Loan payments</option>
             </select>
           </label>
           <label className="transaction-filter-field">
@@ -584,10 +585,18 @@ export function TransactionManagement() {
                   <strong>{transaction.description}</strong>
                   <small>
                     {transaction.type === 'transfer'
-                      ? `${transaction.accountName} → ${transaction.destinationAccountName}`
-                      : `${transaction.categoryName} · ${transaction.accountName}`}
+                      ? `${transaction.accountName} to ${transaction.destinationAccountName}`
+                      : transaction.type === 'loan-payment'
+                        ? `${transaction.loanName} | ${transaction.accountName}`
+                        : `${transaction.categoryName} | ${transaction.accountName}`}
                   </small>
                   {transaction.notes && <small className="ledger-notes">{transaction.notes}</small>}
+                  {transaction.type === 'loan-payment' && (
+                    <small className="ledger-refund-summary">
+                      Principal {formatMoney(transaction.principalMinorUnits, transaction.currency)}{' '}
+                      / Interest {formatMoney(transaction.interestMinorUnits, transaction.currency)}
+                    </small>
+                  )}
                   {transaction.type === 'expense' && transaction.refundedMinorUnits > 0 && (
                     <small className="ledger-refund-summary">
                       Refunded {formatMoney(transaction.refundedMinorUnits, transaction.currency)} ·{' '}
@@ -621,8 +630,8 @@ export function TransactionManagement() {
                 <strong className={`ledger-amount ${transaction.type}`}>
                   {transaction.type === 'income' || transaction.type === 'refund'
                     ? '+'
-                    : transaction.type === 'expense'
-                      ? '−'
+                    : transaction.type === 'expense' || transaction.type === 'loan-payment'
+                      ? '-'
                       : ''}
                   {formatMoney(transaction.amountMinorUnits, transaction.currency)}
                 </strong>
