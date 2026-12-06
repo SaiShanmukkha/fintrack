@@ -17,13 +17,38 @@ export class ForbiddenError extends Error {
   }
 }
 
-export async function getFinancePrincipal(): Promise<FinancePrincipal> {
-  if (process.env.NODE_ENV !== 'development') throw new AuthenticationNotConfiguredError();
+function getCiE2ePrincipal(): FinancePrincipal | undefined {
+  const runId = process.env.GITHUB_RUN_ID;
+  const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
+  const configuredRun = process.env.FINTRACK_E2E_RUN_ID;
+
+  if (
+    process.env.GITHUB_ACTIONS !== 'true' ||
+    !runId ||
+    !runAttempt ||
+    configuredRun !== `${runId}:${runAttempt}`
+  ) {
+    return undefined;
+  }
 
   return {
-    subject: 'local-development-user',
+    subject: `fintrack-e2e-${runId}-${runAttempt}`,
     roles: ['fintrack-admin'],
   };
+}
+
+export async function getFinancePrincipal(): Promise<FinancePrincipal> {
+  if (process.env.NODE_ENV === 'development') {
+    return {
+      subject: 'local-development-user',
+      roles: ['fintrack-admin'],
+    };
+  }
+
+  const ciE2ePrincipal = getCiE2ePrincipal();
+  if (ciE2ePrincipal) return ciE2ePrincipal;
+
+  throw new AuthenticationNotConfiguredError();
 }
 
 export async function requireFinanceAdmin(): Promise<FinancePrincipal> {
