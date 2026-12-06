@@ -83,4 +83,20 @@ describe('structured logger', () => {
       trace_flags: '01',
     });
   });
+
+  it('redacts cookies nested in request and response headers', () => {
+    const { lines, testLogger } = captureLogger();
+
+    testLogger.info(
+      {
+        req: { headers: { cookie: 'session=request-secret' } },
+        res: { headers: { 'set-cookie': 'session=response-secret; HttpOnly' } },
+      },
+      'Request completed',
+    );
+
+    expect(lines[0]).not.toContain('request-secret');
+    expect(lines[0]).not.toContain('response-secret');
+    expect(lines[0].match(/\[REDACTED\]/g)).toHaveLength(2);
+  });
 });

@@ -1,6 +1,9 @@
 FROM golang:1.24.8-alpine AS build
 ENV CGO_ENABLED=0
-RUN go install github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z
+WORKDIR /src
+COPY docker/minio/go.mod docker/minio/go.sum ./
+RUN go mod download
+RUN go build -mod=readonly -trimpath -o /go/bin/minio github.com/minio/minio
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates \
