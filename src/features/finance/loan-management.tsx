@@ -75,7 +75,8 @@ export function LoanManagement() {
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
   const selectedPaymentLoan = loans.find((loan) => loan.id === paymentLoanId);
   const paymentAccounts = activeAccounts.filter(
-    (account) => account.currency === selectedPaymentLoan?.currency,
+    (account) =>
+      account.currency === selectedPaymentLoan?.currency && account.type !== 'credit-card',
   );
 
   const loadData = useCallback(async () => {
@@ -374,7 +375,7 @@ export function LoanManagement() {
             <div className="loan-assumption-note">
               <DashboardIcon name="help" size={16} />
               {interestMethod === 'fixed-apr'
-                ? 'Each recorded payment estimates one monthly interest period using APR ÷ 12. Use statement interest when dates or lender calculations differ.'
+                ? 'Fixed APR estimates one monthly interest period per payment. Use statement-based tracking for irregular timing or multiple payments in a period.'
                 : 'Enter the interest amount shown by your lender for each payment. The remainder reduces principal.'}
             </div>
             <div className="form-actions">
@@ -544,7 +545,11 @@ export function LoanManagement() {
                               Select a {loan.currency} account
                             </option>
                             {activeAccounts
-                              .filter((account) => account.currency === loan.currency)
+                              .filter(
+                                (account) =>
+                                  account.currency === loan.currency &&
+                                  account.type !== 'credit-card',
+                              )
                               .map((account) => (
                                 <option value={account.id} key={account.id}>
                                   {account.name}
@@ -627,7 +632,7 @@ export function LoanManagement() {
                       </div>
                       <div className="loan-assumption-note">
                         {loan.interestMethod === 'fixed-apr'
-                          ? `Interest is estimated at ${formatRate(loan.annualRateBasisPoints ?? 0)} APR ÷ 12; the rest reduces principal.`
+                          ? `One monthly interest period is estimated at ${formatRate(loan.annualRateBasisPoints ?? 0)} APR ÷ 12; the rest reduces principal.`
                           : 'The entered statement interest is separated from the principal reduction.'}
                       </div>
                       <div className="form-actions">

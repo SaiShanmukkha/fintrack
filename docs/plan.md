@@ -159,7 +159,10 @@ and `0006`, support income and expenses, and advance only when a user records th
 Loans use migration `0007`, owner-scoped loan records, fixed APR estimates or lender-entered
 interest, and idempotent repayments that post to the account ledger with separate principal and
 interest amounts. The loan page shows balances, payoff progress, estimated payments, and payment
-history. Loan payment entries reduce account cash balances by the full payment amount.
+history. Payments must be dated on or after origination and recorded chronologically, and cannot
+use a credit-card account as the funding source. Fixed APR applies one monthly estimate per recorded
+payment; use statement interest for irregular timing or multiple payments within a period. Loan
+payment entries reduce account balances by the full payment amount.
 
 ## Initial implementation scope
 

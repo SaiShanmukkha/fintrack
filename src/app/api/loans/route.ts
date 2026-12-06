@@ -1,4 +1,4 @@
-import { requireFinanceAdmin } from '@/features/finance/authorization';
+import { getFinancePrincipal, requireFinanceAdmin } from '@/features/finance/authorization';
 import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
 import { createLoan, listLoans } from '@/features/finance/repository';
 import {
@@ -9,7 +9,7 @@ import {
 
 export async function GET() {
   try {
-    const principal = await requireFinanceAdmin();
+    const principal = await getFinancePrincipal();
     const loans = await listLoans(principal.subject);
     return jsonResponse({ loans });
   } catch (error) {

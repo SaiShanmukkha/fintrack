@@ -569,32 +569,17 @@ export async function applyFinanceMigrations(db: Db): Promise<void> {
   });
 
   await applyMigration(db, '0007-loans-and-payment-ledger', 7, async () => {
-    const transactions = db.collection<{ _id: import('mongodb').ObjectId }>('transactions');
-    const legacyTransactions = await transactions
-      .find(
-        {
-          $or: [
-            { loanId: { $exists: false } },
-            { principalMinorUnits: { $exists: false } },
-            { interestMinorUnits: { $exists: false } },
-          ],
-        },
-        { projection: { _id: 1 } },
-      )
-      .toArray();
-    if (legacyTransactions.length) {
-      await transactions.bulkWrite(
-        legacyTransactions.map(({ _id }) => ({
-          updateOne: {
-            filter: { _id },
-            update: {
-              $set: { loanId: null, principalMinorUnits: 0, interestMinorUnits: 0 },
-            },
-          },
-        })),
-        { ordered: false },
-      );
-    }
+    const transactions = db.collection('transactions');
+    await transactions.updateMany(
+      {
+        $or: [
+          { loanId: { $exists: false } },
+          { principalMinorUnits: { $exists: false } },
+          { interestMinorUnits: { $exists: false } },
+        ],
+      },
+      { $set: { loanId: null, principalMinorUnits: 0, interestMinorUnits: 0 } },
+    );
     await db.command({
       collMod: 'transactions',
       validator: transactionValidator(true, true, true, true),

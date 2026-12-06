@@ -14,6 +14,7 @@ describe('loan calculations', () => {
 
   it('estimates a fixed monthly payment for zero and non-zero APR loans', () => {
     expect(calculateEstimatedMonthlyPaymentMinorUnits(100_000, 0, 10)).toBe(10_000);
+    expect(calculateEstimatedMonthlyPaymentMinorUnits(1, 0, 600)).toBe(1);
     expect(calculateEstimatedMonthlyPaymentMinorUnits(10_000_000, 600, 360)).toBe(59_955);
   });
 

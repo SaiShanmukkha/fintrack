@@ -1,4 +1,4 @@
-import { requireFinanceAdmin } from '@/features/finance/authorization';
+import { getFinancePrincipal, requireFinanceAdmin } from '@/features/finance/authorization';
 import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
 import { createLoanPayment, listLoanPayments } from '@/features/finance/repository';
 import {
@@ -9,7 +9,7 @@ import {
 
 export async function GET(_request: Request, { params }: RouteContext<'/api/loans/[id]/payments'>) {
   try {
-    const principal = await requireFinanceAdmin();
+    const principal = await getFinancePrincipal();
     const { id } = await params;
     const payments = await listLoanPayments(principal.subject, id);
     return jsonResponse({ payments });

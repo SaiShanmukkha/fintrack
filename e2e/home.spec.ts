@@ -243,8 +243,28 @@ test('loan payments split interest from principal and update the cash account', 
   await expect(loan.locator('.loan-history')).toContainText('$90.00 principal');
   await expect(loan.locator('.loan-history')).toContainText('$10.00 interest');
 
+  const manualLoanName = `Playwright statement loan ${Date.now()}`;
+  await page.getByRole('button', { name: 'Add a loan' }).click();
+  await page.getByLabel(/loan name/i).fill(manualLoanName);
+  await page.getByLabel(/lender/i).fill('Playwright Community Lender');
+  await page.getByLabel(/original principal/i).fill('50.00');
+  await page.getByLabel(/interest tracking/i).selectOption('manual');
+  await page.getByRole('button', { name: 'Save loan' }).click();
+  const manualLoan = page.locator('.loan-card').filter({ hasText: manualLoanName });
+  await expect(manualLoan).toBeVisible();
+  await manualLoan.getByRole('button', { name: 'Record payment' }).click();
+  await manualLoan.locator('select[name="accountId"]').selectOption(account.id);
+  await manualLoan.locator('input[name="amount"]').fill('20.00');
+  await manualLoan.locator('input[name="interestAmount"]').fill('2.25');
+  await manualLoan.getByRole('button', { name: 'Save payment' }).click();
+  await expect(page.getByText(`Payment recorded for ${manualLoanName}.`)).toBeVisible();
+  await expect(manualLoan.locator('.loan-card-balance strong')).toHaveText('$32.25');
+  await manualLoan.getByRole('button', { name: 'Payment history' }).click();
+  await expect(manualLoan.locator('.loan-history')).toContainText('$17.75 principal');
+  await expect(manualLoan.locator('.loan-history')).toContainText('$2.25 interest');
+
   await page.goto('/accounts');
   await waitForAccountsToLoad(page);
   const accountCard = page.locator('.account-card').filter({ hasText: accountName });
-  await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$900.00');
+  await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$880.00');
 });

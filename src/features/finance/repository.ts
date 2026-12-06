@@ -370,13 +370,38 @@ export async function createLoanPayment(
         { session },
       );
       if (!loan) throw new InputValidationError('Choose an active loan.');
+      if (input.transactionDate < loan.originationDate) {
+        throw new InputValidationError(
+          'Payment date must be on or after the loan origination date.',
+        );
+      }
       const account = await accountCollection(db).findOne(
         { _id: new ObjectId(input.accountId), ownerId, archived: false },
         { session },
       );
-      if (!account) throw new InputValidationError('Choose an active cash account.');
+      if (!account) throw new InputValidationError('Choose an active account.');
+      if (account.type === 'credit-card') {
+        throw new InputValidationError(
+          'Loan payments cannot be funded from a credit card account.',
+        );
+      }
       if (account.currency !== loan.currency) {
         throw new InputValidationError('The payment account must use the loan currency.');
+      }
+
+      const newerPayment = await transactions.findOne(
+        {
+          ownerId,
+          type: 'loan-payment',
+          loanId: loan._id,
+          transactionDate: { $gt: input.transactionDate },
+        },
+        { session, projection: { _id: 1 } },
+      );
+      if (newerPayment) {
+        throw new InputValidationError(
+          'Loan payments must be recorded in date order. Record the payment on or after the latest payment date.',
+        );
       }
 
       const amountMinorUnits = parsePositiveMoneyInput(input.amount, loan.currency);
