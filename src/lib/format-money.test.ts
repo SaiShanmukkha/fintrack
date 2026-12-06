@@ -18,6 +18,14 @@ describe('formatMoney', () => {
     expect(formatMoney(-1, 'USD')).toBe('-$0.01');
   });
 
+  it('formats a positive amount smaller than one whole unit', () => {
+    expect(formatMoney(1, 'USD')).toBe('$0.01');
+  });
+
+  it('formats negative values with locale-specific separators', () => {
+    expect(formatMoney(-12345, 'EUR', 'de-DE')).toBe('-123,45\u00a0€');
+  });
+
   it('rejects values that cannot be represented exactly as safe integers', () => {
     expect(() => formatMoney(Number.MAX_SAFE_INTEGER + 1, 'USD')).toThrow(RangeError);
   });

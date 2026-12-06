@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { formatMoney } from '@/lib/format-money';
@@ -110,12 +110,17 @@ function NavIcon({ item }: { item: (typeof navItems)[number] }) {
 
 export function Dashboard() {
   const pathname = usePathname();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [showBalances, setShowBalances] = useState(true);
   const [notice, setNotice] = useState('');
   const displayMoney = (value: number) => (showBalances ? money(value) : 'Hidden');
 
+  useEffect(() => {
+    rootRef.current?.setAttribute('data-hydrated', 'true');
+  }, []);
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-hydrated="false" ref={rootRef}>
       <aside className="sidebar" aria-label="Main navigation">
         <Link className="brand" href="/" aria-label="FinTrack home">
           <span className="brand-mark">
