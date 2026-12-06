@@ -1,0 +1,91 @@
+name: fintrack
+
+services:
+  mongodb:
+    image: mongo:8.0
+    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
+    ports:
+      - '127.0.0.1:27017:27017'
+    volumes:
+      - mongodb-data:/data/db
+      - ./docker/mongodb/rs-init.sh:/docker-entrypoint-initdb.d/rs-init.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --eval 'try { quit(rs.status().ok === 1 ? 0 : 1) }
+          catch (error) { quit(1) }'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  keycloak-postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${KEYCLOAK_DB_NAME:-keycloak}
+      POSTGRES_USER: ${KEYCLOAK_DB_USER:-keycloak_dev}
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-change-this-local-database-password}
+    volumes:
+      - keycloak-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command:
+      [
+        'start-dev',
+        '--http-enabled=true',
+        '--hostname-strict=false',
+        '--import-realm',
+        '--log-console-output=json',
+        '--log-console-json-format=ecs',
+        '--log-mdc-enabled=true',
+        '--log-service-name=keycloak',
+        '--log-service-environment=development',
+      ]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: keycloak-postgres
+      KC_DB_URL_DATABASE: ${KEYCLOAK_DB_NAME:-keycloak}
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:-keycloak_dev}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-change-this-local-database-password}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-local-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-change-this-local-password}
+      FINTRACK_ADMIN_PASSWORD: ${FINTRACK_ADMIN_PASSWORD:-dev-admin-change-me}
+      FINTRACK_VIEWER_PASSWORD: ${FINTRACK_VIEWER_PASSWORD:-dev-viewer-change-me}
+    ports:
+      - '127.0.0.1:8080:8080'
+    volumes:
+      - ./docker/keycloak/realm:/opt/keycloak/data/import:ro
+    depends_on:
+      keycloak-postgres:
+        condition: service_healthy
+
+  # Development compatibility service only: build the archived Community Edition from source.
+  object-storage:
+    image: fintrack/minio:RELEASE.2025-10-15T17-29-55Z
+    pull_policy: build
+    build:
+      context: ./docker/minio
+      args:
+        MINIO_VERSION: RELEASE.2025-10-15T17-29-55Z
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-fintrack-local}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-this-local-storage-password}
+    ports:
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    volumes:
+      - object-storage-data:/data
+
+volumes:
+  keycloak-postgres-data:
+  mongodb-data:
+  object-storage-data:

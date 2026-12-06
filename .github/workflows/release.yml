@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          config-file: .release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Docker Hub publishing is skipped until repository secrets are configured."
+          fi
+
+      - uses: docker/login-action@v4
+        if: steps.release.outputs.release_created == 'true' && steps.dockerhub.outputs.available == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.release.outputs.release_created == 'true' && steps.dockerhub.outputs.available == 'true'
+
+      - uses: docker/metadata-action@v6
+        if: steps.release.outputs.release_created == 'true' && steps.dockerhub.outputs.available == 'true'
+        id: meta
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/fintrack
+          tags: |
+            type=raw,value=${{ steps.release.outputs.tag_name }}
+            type=sha,format=long
+            type=raw,value=latest
+
+      - uses: docker/build-push-action@v7
+        if: steps.release.outputs.release_created == 'true' && steps.dockerhub.outputs.available == 'true'
+        with:
+          context: .
+          push: true
+          build-args: APP_VERSION=${{ steps.release.outputs.tag_name }}
+          sbom: true
+          provenance: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

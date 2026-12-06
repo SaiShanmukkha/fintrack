@@ -1,36 +1,100 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FinTrack
 
-## Getting Started
+FinTrack is a personal finance tracker being built feature by feature. The engineering roadmap is in
+[docs/plan.md](docs/plan.md). The current app is an early scaffold; it does not yet persist financial
+records or provide authentication.
 
-First, run the development server:
+## Requirements
 
-```bash
+- Node.js 24 (see `.nvmrc`)
+- npm 10 or newer
+- Docker with the Compose plugin for local MongoDB, Keycloak, its separate PostgreSQL database,
+  and object storage
+
+## Local development
+
+```sh
+npm ci
+cp .env.example .env
+cp .env.local.example .env.local
+docker compose up -d
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Compose reads the root `.env`; Next.js reads `.env.local`. Both real files are ignored by Git. The
+example values are for disposable local development; replace them before starting services and never
+reuse them for a deployed environment. The services bind to loopback only.
+MongoDB runs as a one-member replica set so transaction-dependent features can be developed locally.
+The integration suite connects through the MongoDB driver and verifies that the replica set has an
+elected primary. Repository, migration, and transaction behavior tests will be added with the first
+MongoDB-backed feature.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Service                          | Local address                                                             |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| App                              | http://localhost:3000                                                     |
+| Keycloak admin                   | http://localhost:8080                                                     |
+| MongoDB                          | `mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true` |
+| S3-compatible object storage API | http://localhost:9000                                                     |
+| Object storage console           | http://localhost:9001                                                     |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Compose gives Keycloak its own PostgreSQL database and imports
+[`fintrack-realm.json`](docker/keycloak/realm/fintrack-realm.json) on first startup. The realm has a
+PKCE-enabled browser client, an API audience, and two application roles. Use `dev-admin` and
+`dev-viewer` to sign into the FinTrack realm; their local passwords are set by
+`FINTRACK_ADMIN_PASSWORD` and `FINTRACK_VIEWER_PASSWORD` in `.env`. The separate `local-admin` account
+is only for the Keycloak administration console and is not an application user.
 
-## Learn More
+Keycloak imports a realm only when that realm does not already exist. If you change the JSON and need
+to recreate the disposable local realm, stop Compose and remove only the
+`fintrack_keycloak-postgres-data` volume; this deletes local Keycloak users and settings. See
+[the identity and observability guide](docs/identity-and-observability.md) for the role boundary,
+server-side authorization rules, and logging fields.
 
-To learn more about Next.js, take a look at the following resources:
+MinIO Community Edition is included only as a pinned local S3-compatibility target. The upstream
+[repository is archived](https://github.com/minio/minio), and its published container image is no
+longer anonymously pullable. Compose builds the pinned community release from source using the
+upstream-recommended `go install` method; the initial build needs internet access and Go dependencies.
+This community release is not maintained, so it is not a production recommendation. Keep the
+application storage interface S3-compatible and choose a maintained server before storing valuable
+documents.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Stop local services with `docker compose down`. Add `-v` only when you intend to delete local
+MongoDB, Keycloak/PostgreSQL, and object-storage data.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Quality checks
 
-## Deploy on Vercel
+```sh
+npm run lint
+npm run typecheck
+npm run format:check
+npm run test:unit
+npm run test:e2e:install
+npm run test:e2e
+npm run build
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Run the integration suite after starting Compose. In PowerShell, set its database URL first:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```powershell
+$env:MONGODB_URI = 'mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true'
+npm run test:integration
+```
+
+In bash or zsh, use `MONGODB_URI='mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true' npm run test:integration`.
+
+Husky runs lint-staged and Conventional Commit validation locally. GitHub Actions repeats the
+authoritative checks on pull requests, including a production build, MongoDB readiness, browser
+smoke coverage, dependency audit, and container build.
+
+## Pull requests and releases
+
+Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, and `feat!:` for breaking
+changes). Release Please opens or updates a release PR after qualifying commits reach `main`. Merging
+that PR updates `CHANGELOG.md`, versions the package, creates the GitHub release, and publishes
+version, commit-SHA, and `latest` Docker Hub tags when `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`
+repository secrets are configured. Those secrets also enable Docker Scout CVE scanning; without them,
+CI still builds the image but skips the Scout scan and publishing. Create the `fintrack` repository as
+public in Docker Hub before the first release image is published.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR workflow and
+[docs/branch-protection.md](docs/branch-protection.md) for main-branch rules.
