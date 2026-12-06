@@ -128,6 +128,7 @@ Build a production Docker image after the repository checks pass.
 - Use a multi-stage build, a minimal runtime image, a non-root user, and health-check support where appropriate.
 - Publish versioned Docker Hub tags and a commit-SHA tag. Treat `latest` as a convenience tag, not a deployable version pin.
 - Keep Docker Hub credentials in GitHub Actions secrets; publish only from trusted merges or release workflows.
+- Configure `RELEASE_PLEASE_TOKEN` so generated release PRs receive CI checks; see [release setup](releasing.md).
 - Add image scanning and retain build metadata so a release can be traced to its source commit and changelog.
 - Later, the old laptop can pull a pinned version and run it with separately managed secrets, persistent MongoDB and MinIO storage, and a documented upgrade/backup procedure.
 
