@@ -2,6 +2,15 @@ import realm from '../../docker/keycloak/realm/fintrack-realm.json';
 import { describe, expect, it } from 'vitest';
 
 describe('development Keycloak realm', () => {
+  it('retains the built-in OpenID Connect client scopes and mappers', () => {
+    const web = realm.clients.find(({ clientId }) => clientId === 'fintrack-web');
+
+    expect(realm.attributes.CreateDefaultClientScopes).toBe('true');
+    expect(web?.defaultClientScopes).toEqual(
+      expect.arrayContaining(['profile', 'email', 'roles', 'web-origins']),
+    );
+  });
+
   it('defines only the FinTrack admin and viewer application roles', () => {
     expect(realm.roles.realm.map(({ name }) => name)).toEqual([
       'fintrack-admin',

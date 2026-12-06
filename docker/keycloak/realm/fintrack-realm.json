@@ -7,6 +7,9 @@
   "resetPasswordAllowed": false,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
+  "attributes": {
+    "CreateDefaultClientScopes": "true"
+  },
   "roles": {
     "realm": [
       {
