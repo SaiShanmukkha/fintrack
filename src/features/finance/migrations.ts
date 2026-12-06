@@ -1,0 +1,557 @@
+import 'server-only';
+
+import type { Db, Document } from 'mongodb';
+import { logger } from '@/lib/logger';
+
+type CollectionSpec = { name: string; validator: Document };
+
+function transactionValidator(
+  includeIdempotencyKey: boolean,
+  includeRefundFields = false,
+  includeRecurringFields = false,
+): Document {
+  const required = [
+    'ownerId',
+    'type',
+    'accountId',
+    'destinationAccountId',
+    'categoryId',
+    'amountMinorUnits',
+    'currency',
+    'description',
+    'notes',
+    'transactionDate',
+    'createdAt',
+    'schemaVersion',
+    ...(includeIdempotencyKey ? ['idempotencyKey', 'idempotencyFingerprint'] : []),
+    ...(includeRefundFields ? ['refundOfTransactionId', 'refundedMinorUnits'] : []),
+    ...(includeRecurringFields ? ['recurringScheduleId', 'recurringDueDate'] : []),
+  ];
+  return {
+    $jsonSchema: {
+      bsonType: 'object',
+      required,
+      properties: {
+        ownerId: { bsonType: 'string', minLength: 1 },
+        type: {
+          enum: includeRefundFields
+            ? ['income', 'expense', 'transfer', 'refund']
+            : ['income', 'expense', 'transfer'],
+        },
+        ...(includeIdempotencyKey
+          ? {
+              idempotencyKey: { bsonType: 'string', minLength: 36, maxLength: 36 },
+              idempotencyFingerprint: { bsonType: 'string', minLength: 64, maxLength: 64 },
+            }
+          : {}),
+        ...(includeRefundFields
+          ? {
+              refundOfTransactionId: { bsonType: ['objectId', 'null'] },
+              refundedMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 0 },
+            }
+          : {}),
+        ...(includeRecurringFields
+          ? {
+              recurringScheduleId: { bsonType: ['objectId', 'null'] },
+              recurringDueDate: { bsonType: ['date', 'null'] },
+            }
+          : {}),
+        accountId: { bsonType: 'objectId' },
+        destinationAccountId: { bsonType: ['objectId', 'null'] },
+        categoryId: { bsonType: ['objectId', 'null'] },
+        amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+        currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+        description: { bsonType: 'string', minLength: 1, maxLength: 120 },
+        notes: { bsonType: 'string', maxLength: 500 },
+        transactionDate: { bsonType: 'date' },
+        createdAt: { bsonType: 'date' },
+        schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+      },
+    },
+  };
+}
+
+const collections: CollectionSpec[] = [
+  {
+    name: 'accounts',
+    validator: {
+      $jsonSchema: {
+        bsonType: 'object',
+        required: [
+          'ownerId',
+          'name',
+          'normalizedName',
+          'type',
+          'currency',
+          'openingBalanceMinorUnits',
+          'archived',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion',
+        ],
+        properties: {
+          ownerId: { bsonType: 'string', minLength: 1 },
+          name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+          normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+          institution: { bsonType: 'string', maxLength: 80 },
+          type: { enum: ['checking', 'savings', 'cash', 'credit-card', 'investment', 'other'] },
+          currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+          openingBalanceMinorUnits: { bsonType: ['int', 'long', 'double'] },
+          archived: { bsonType: 'bool' },
+          createdAt: { bsonType: 'date' },
+          updatedAt: { bsonType: 'date' },
+          schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+        },
+      },
+    },
+  },
+  {
+    name: 'categories',
+    validator: {
+      $jsonSchema: {
+        bsonType: 'object',
+        required: [
+          'ownerId',
+          'name',
+          'normalizedName',
+          'type',
+          'icon',
+          'color',
+          'isDefault',
+          'archived',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion',
+        ],
+        properties: {
+          ownerId: { bsonType: 'string', minLength: 1 },
+          name: { bsonType: 'string', minLength: 1, maxLength: 48 },
+          normalizedName: { bsonType: 'string', minLength: 1, maxLength: 48 },
+          type: { enum: ['income', 'expense'] },
+          icon: { bsonType: 'string', maxLength: 24 },
+          color: { bsonType: 'string', maxLength: 16 },
+          isDefault: { bsonType: 'bool' },
+          archived: { bsonType: 'bool' },
+          createdAt: { bsonType: 'date' },
+          updatedAt: { bsonType: 'date' },
+          schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+        },
+      },
+    },
+  },
+];
+
+async function ensureCollection(db: Db, spec: CollectionSpec): Promise<void> {
+  const existing = new Set(
+    await db
+      .listCollections({}, { nameOnly: true })
+      .map((row) => row.name)
+      .toArray(),
+  );
+  if (!existing.has(spec.name)) {
+    try {
+      await db.createCollection(spec.name, {
+        validator: spec.validator,
+        validationLevel: 'strict',
+      });
+    } catch (error) {
+      if ((error as { code?: number }).code !== 48) throw error;
+    }
+  } else {
+    await db.command({
+      collMod: spec.name,
+      validator: spec.validator,
+      validationLevel: 'moderate',
+      validationAction: 'error',
+    });
+  }
+}
+
+async function applyMigration(
+  db: Db,
+  migrationId: string,
+  schemaVersion: number,
+  apply: () => Promise<void>,
+): Promise<void> {
+  const ledger = db.collection<{ _id: string; appliedAt: Date; schemaVersion: number }>(
+    'schema_migrations',
+  );
+  if (await ledger.findOne({ _id: migrationId })) return;
+  await apply();
+  try {
+    await ledger.insertOne({ _id: migrationId, appliedAt: new Date(), schemaVersion });
+    logger.info({ migration: migrationId, schemaVersion }, 'Applied finance schema migration');
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+  }
+}
+
+export async function applyFinanceMigrations(db: Db): Promise<void> {
+  await applyMigration(db, '0001-accounts-and-categories', 1, async () => {
+    for (const spec of collections) await ensureCollection(db, spec);
+    await db
+      .collection('accounts')
+      .createIndex(
+        { ownerId: 1, normalizedName: 1 },
+        { unique: true, name: 'accounts_owner_name_unique' },
+      );
+    await db
+      .collection('accounts')
+      .createIndex(
+        { ownerId: 1, archived: 1, updatedAt: -1 },
+        { name: 'accounts_owner_active_updated' },
+      );
+    await db
+      .collection('categories')
+      .createIndex(
+        { ownerId: 1, type: 1, normalizedName: 1 },
+        { unique: true, name: 'categories_owner_type_name_unique' },
+      );
+    await db
+      .collection('categories')
+      .createIndex(
+        { ownerId: 1, archived: 1, type: 1, name: 1 },
+        { name: 'categories_owner_active_type_name' },
+      );
+  });
+
+  await applyMigration(db, '0002-transaction-ledger', 2, async () => {
+    await ensureCollection(db, {
+      name: 'transactions',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'type',
+            'accountId',
+            'destinationAccountId',
+            'categoryId',
+            'amountMinorUnits',
+            'currency',
+            'description',
+            'notes',
+            'transactionDate',
+            'createdAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            type: { enum: ['income', 'expense', 'transfer'] },
+            accountId: { bsonType: 'objectId' },
+            destinationAccountId: { bsonType: ['objectId', 'null'] },
+            categoryId: { bsonType: ['objectId', 'null'] },
+            amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            description: { bsonType: 'string', minLength: 1, maxLength: 120 },
+            notes: { bsonType: 'string', maxLength: 500 },
+            transactionDate: { bsonType: 'date' },
+            createdAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+    await db
+      .collection('transactions')
+      .createIndex(
+        { ownerId: 1, transactionDate: -1, _id: -1 },
+        { name: 'transactions_owner_date' },
+      );
+    await db
+      .collection('transactions')
+      .createIndex(
+        { ownerId: 1, accountId: 1, transactionDate: -1 },
+        { name: 'transactions_owner_account_date' },
+      );
+    await db
+      .collection('transactions')
+      .createIndex(
+        { ownerId: 1, destinationAccountId: 1, transactionDate: -1 },
+        { name: 'transactions_owner_destination_date' },
+      );
+  });
+
+  await applyMigration(db, '0003-transaction-idempotency', 3, async () => {
+    const transactionDocuments = db.collection<{
+      _id: import('mongodb').ObjectId;
+      ownerId: string;
+    }>('transactions');
+    const legacyDocuments = await transactionDocuments
+      .find({ idempotencyKey: { $exists: false } }, { projection: { _id: 1, ownerId: 1 } })
+      .toArray();
+    if (legacyDocuments.length) {
+      await transactionDocuments.bulkWrite(
+        legacyDocuments.map((document) => ({
+          updateOne: {
+            filter: { _id: document._id, idempotencyKey: { $exists: false } },
+            update: {
+              $set: {
+                idempotencyKey: `legacy-${document._id.toHexString()}-0000`,
+                idempotencyFingerprint: '0'.repeat(64),
+              },
+            },
+          },
+        })),
+        { ordered: false },
+      );
+    }
+    await db.command({
+      collMod: 'transactions',
+      validator: transactionValidator(true),
+      validationLevel: 'moderate',
+      validationAction: 'error',
+    });
+    await db
+      .collection('transactions')
+      .createIndex(
+        { ownerId: 1, idempotencyKey: 1 },
+        { unique: true, name: 'transactions_owner_idempotency_unique' },
+      );
+  });
+
+  await applyMigration(db, '0004-linked-refunds', 4, async () => {
+    const transactionDocuments = db.collection<{ _id: import('mongodb').ObjectId }>('transactions');
+    const legacyDocuments = await transactionDocuments
+      .find(
+        {
+          $or: [
+            { refundOfTransactionId: { $exists: false } },
+            { refundedMinorUnits: { $exists: false } },
+          ],
+        },
+        { projection: { _id: 1 } },
+      )
+      .toArray();
+    if (legacyDocuments.length) {
+      await transactionDocuments.bulkWrite(
+        legacyDocuments.map((document) => ({
+          updateOne: {
+            filter: { _id: document._id },
+            update: {
+              $set: { refundOfTransactionId: null, refundedMinorUnits: 0 },
+            },
+          },
+        })),
+        { ordered: false },
+      );
+    }
+    await db.command({
+      collMod: 'transactions',
+      validator: transactionValidator(true, true),
+      validationLevel: 'moderate',
+      validationAction: 'error',
+    });
+    await db
+      .collection('transactions')
+      .createIndex(
+        { ownerId: 1, refundOfTransactionId: 1, transactionDate: -1 },
+        { name: 'transactions_owner_refund_parent_date' },
+      );
+  });
+
+  await applyMigration(db, '0005-recurring-schedules', 5, async () => {
+    const transactions = db.collection<{ _id: import('mongodb').ObjectId }>('transactions');
+    const legacyTransactions = await transactions
+      .find(
+        {
+          $or: [
+            { recurringScheduleId: { $exists: false } },
+            { recurringDueDate: { $exists: false } },
+          ],
+        },
+        { projection: { _id: 1 } },
+      )
+      .toArray();
+    if (legacyTransactions.length) {
+      await transactions.bulkWrite(
+        legacyTransactions.map(({ _id }) => ({
+          updateOne: {
+            filter: { _id },
+            update: { $set: { recurringScheduleId: null, recurringDueDate: null } },
+          },
+        })),
+        { ordered: false },
+      );
+    }
+    await db.command({
+      collMod: 'transactions',
+      validator: transactionValidator(true, true, true),
+      validationLevel: 'moderate',
+      validationAction: 'error',
+    });
+    const recurringSchema = {
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'type',
+            'accountId',
+            'categoryId',
+            'amountMinorUnits',
+            'currency',
+            'cadence',
+            'startDate',
+            'nextDueDate',
+            'lastPaidDate',
+            'anchorDay',
+            'anchorMonth',
+            'status',
+            'idempotencyKey',
+            'idempotencyFingerprint',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            type: { enum: ['income', 'expense'] },
+            accountId: { bsonType: 'objectId' },
+            categoryId: { bsonType: 'objectId' },
+            amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            cadence: { enum: ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] },
+            startDate: { bsonType: 'date' },
+            nextDueDate: { bsonType: 'date' },
+            lastPaidDate: { bsonType: ['date', 'null'] },
+            anchorDay: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 31 },
+            anchorMonth: { bsonType: ['int', 'long', 'double'], minimum: 0, maximum: 11 },
+            status: { enum: ['active', 'paused'] },
+            idempotencyKey: { bsonType: 'string', minLength: 36, maxLength: 36 },
+            idempotencyFingerprint: { bsonType: 'string', minLength: 64, maxLength: 64 },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+      validationLevel: 'strict',
+      validationAction: 'error',
+    };
+    try {
+      await db.createCollection('recurring_schedules', recurringSchema);
+    } catch (error) {
+      if ((error as { code?: number }).code !== 48) throw error;
+      await db.command({ collMod: 'recurring_schedules', ...recurringSchema });
+    }
+    await db
+      .collection('recurring_schedules')
+      .createIndex(
+        { ownerId: 1, status: 1, nextDueDate: 1 },
+        { name: 'recurring_owner_status_due' },
+      );
+    await db
+      .collection('recurring_schedules')
+      .createIndex(
+        { ownerId: 1, idempotencyKey: 1 },
+        { unique: true, name: 'recurring_owner_idempotency_unique' },
+      );
+    await db
+      .collection('transactions')
+      .createIndex(
+        { ownerId: 1, recurringScheduleId: 1, transactionDate: -1 },
+        { name: 'transactions_owner_recurring_date' },
+      );
+    await db.collection('transactions').createIndex(
+      { ownerId: 1, recurringScheduleId: 1, recurringDueDate: 1 },
+      {
+        name: 'transactions_recurring_occurrence_unique',
+        unique: true,
+        partialFilterExpression: { recurringScheduleId: { $type: 'objectId' } },
+      },
+    );
+  });
+
+  await applyMigration(db, '0006-recurring-schedule-idempotency', 6, async () => {
+    const schedules = db.collection<{
+      _id: import('mongodb').ObjectId;
+      ownerId: string;
+    }>('recurring_schedules');
+    const legacySchedules = await schedules
+      .find(
+        {
+          $or: [
+            { idempotencyKey: { $exists: false } },
+            { idempotencyFingerprint: { $exists: false } },
+          ],
+        },
+        { projection: { _id: 1, ownerId: 1 } },
+      )
+      .toArray();
+    if (legacySchedules.length) {
+      await schedules.bulkWrite(
+        legacySchedules.map(({ _id }) => ({
+          updateOne: {
+            filter: { _id },
+            update: {
+              $set: {
+                idempotencyKey: `legacy-${_id.toHexString()}-0000`,
+                idempotencyFingerprint: '0'.repeat(64),
+              },
+            },
+          },
+        })),
+        { ordered: false },
+      );
+    }
+    await db.command({
+      collMod: 'recurring_schedules',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'type',
+            'accountId',
+            'categoryId',
+            'amountMinorUnits',
+            'currency',
+            'cadence',
+            'startDate',
+            'nextDueDate',
+            'lastPaidDate',
+            'anchorDay',
+            'anchorMonth',
+            'status',
+            'idempotencyKey',
+            'idempotencyFingerprint',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            type: { enum: ['income', 'expense'] },
+            accountId: { bsonType: 'objectId' },
+            categoryId: { bsonType: 'objectId' },
+            amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            cadence: { enum: ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] },
+            startDate: { bsonType: 'date' },
+            nextDueDate: { bsonType: 'date' },
+            lastPaidDate: { bsonType: ['date', 'null'] },
+            anchorDay: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 31 },
+            anchorMonth: { bsonType: ['int', 'long', 'double'], minimum: 0, maximum: 11 },
+            status: { enum: ['active', 'paused'] },
+            idempotencyKey: { bsonType: 'string', minLength: 36, maxLength: 36 },
+            idempotencyFingerprint: { bsonType: 'string', minLength: 64, maxLength: 64 },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+    await schedules.createIndex(
+      { ownerId: 1, idempotencyKey: 1 },
+      { unique: true, name: 'recurring_owner_idempotency_unique' },
+    );
+  });
+}
