@@ -7,7 +7,15 @@ describe('formatMoney', () => {
   });
 
   it('supports currencies without fractional minor units', () => {
-    expect(formatMoney(1234, 'JPY')).toBe('¥1,234');
+    expect(formatMoney(1234, 'JPY')).toBe('\u00a51,234');
+  });
+
+  it('formats the largest safe minor-unit value without losing a cent', () => {
+    expect(formatMoney(Number.MAX_SAFE_INTEGER, 'USD')).toBe('$90,071,992,547,409.91');
+  });
+
+  it('preserves a negative sign when the whole currency unit is zero', () => {
+    expect(formatMoney(-1, 'USD')).toBe('-$0.01');
   });
 
   it('rejects values that cannot be represented exactly as safe integers', () => {
