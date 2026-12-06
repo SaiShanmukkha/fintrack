@@ -17,23 +17,12 @@ jobs:
   checks:
     name: checks
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:8.0
-        command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
-        ports:
-          - 27017:27017
-        volumes:
-          - ${{ github.workspace }}/docker/mongodb/rs-init.sh:/docker-entrypoint-initdb.d/rs-init.sh:ro
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'quit(db.adminCommand({ hello: 1 }).isWritablePrimary ? 0 : 1)'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
       MONGODB_URI: mongodb://127.0.0.1:27017/fintrack?directConnection=true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Start MongoDB replica set
+        run: bash docker/mongodb/ci-start.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
@@ -52,23 +41,12 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:8.0
-        command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
-        ports:
-          - 27017:27017
-        volumes:
-          - ${{ github.workspace }}/docker/mongodb/rs-init.sh:/docker-entrypoint-initdb.d/rs-init.sh:ro
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'quit(db.adminCommand({ hello: 1 }).isWritablePrimary ? 0 : 1)'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
       MONGODB_URI: mongodb://127.0.0.1:27017/fintrack?directConnection=true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Start MongoDB replica set
+        run: bash docker/mongodb/ci-start.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24

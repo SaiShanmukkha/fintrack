@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run test:unit && npm run test:integration",
@@ -53,11 +53,12 @@
     "vitest": "^5.1.0"
   },
   "lint-staged": {
-    "*.{js,jsx,ts,tsx,mjs,mts,json,md,yml,yaml,css}": [
-      "prettier --write"
-    ],
     "*.{js,jsx,ts,tsx,mjs,mts}": [
+      "prettier --write",
       "eslint --fix"
+    ],
+    "*.{json,md,yml,yaml,css}": [
+      "prettier --write"
     ]
   }
 }
