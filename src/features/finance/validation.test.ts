@@ -84,6 +84,31 @@ describe('finance input validation', () => {
     ).toThrow('Choose a valid account.');
   });
 
+  it('rejects missing APR, malformed rates, and invalid fixed loan terms', () => {
+    const loan = {
+      name: 'Auto loan',
+      lender: 'Credit union',
+      type: 'auto',
+      currency: 'USD',
+      principal: '25000.00',
+      annualRatePercent: '',
+      termMonths: '60',
+      interestMethod: 'fixed-apr',
+      originationDate: '2026-01-01',
+      firstPaymentDate: '2026-02-01',
+    };
+    expect(() => parseLoanInput(loan)).toThrow('Enter the annual interest rate');
+    expect(() => parseLoanInput({ ...loan, annualRatePercent: '6.753' })).toThrow(
+      'up to two decimal places',
+    );
+    expect(() => parseLoanInput({ ...loan, annualRatePercent: '1000.01' })).toThrow(
+      'must not exceed 1000%',
+    );
+    expect(() => parseLoanInput({ ...loan, annualRatePercent: '6.75', termMonths: '' })).toThrow(
+      'between 1 and 600 months',
+    );
+  });
+
   it('normalizes names for duplicate detection', () => {
     expect(normalizeName('  Everyday   Checking  ')).toBe('everyday checking');
     expect(normalizeName('Café')).toBe('café');

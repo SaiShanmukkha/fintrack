@@ -224,7 +224,7 @@ test('loan payments split interest from principal and update the cash account', 
   await page.getByRole('button', { name: 'Add a loan' }).click();
   await page.getByLabel(/loan name/i).fill('Playwright auto loan');
   await page.getByLabel(/lender/i).fill('Playwright Credit Union');
-  await page.getByLabel(/original principal/i).fill('1000.00');
+  await page.getByRole('textbox', { name: /original principal/i }).fill('1000.00');
   await page.getByLabel(/annual rate/i).fill('12');
   await page.getByLabel(/term \(months\)/i).fill('12');
   await page.getByRole('button', { name: 'Save loan' }).click();
@@ -239,7 +239,8 @@ test('loan payments split interest from principal and update the cash account', 
   await expect(loan.locator('.loan-card-balance strong')).toHaveText('$910.00');
 
   await loan.getByRole('button', { name: 'Payment history' }).click();
-  await expect(loan.locator('.loan-history')).toContainText('Principal $90.00 · Interest $10.00');
+  await expect(loan.locator('.loan-history')).toContainText('Principal $90.00');
+  await expect(loan.locator('.loan-history')).toContainText('Interest $10.00');
 
   await page.goto('/accounts');
   await waitForAccountsToLoad(page);
