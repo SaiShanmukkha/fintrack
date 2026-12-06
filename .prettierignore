@@ -6,3 +6,5 @@ test-results
 package-lock.json
 AGENTS.md
 docs/plan.md
+# Release Please generates the changelog, so keep its output out of formatting checks.
+CHANGELOG.md
