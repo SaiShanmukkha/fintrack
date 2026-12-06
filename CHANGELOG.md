@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.3.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.2.0...fintrack-v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **finance:** add loan repayment tracking ([#9](https://github.com/SaiShanmukkha/fintrack/issues/9)) ([d23c6e0](https://github.com/SaiShanmukkha/fintrack/commit/d23c6e0b4c12e4c8506e1755e2fd78cd97173b22))
+
 ## [0.2.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.1.0...fintrack-v0.2.0) (2026-12-06)
 
 
