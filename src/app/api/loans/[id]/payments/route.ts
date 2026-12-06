@@ -1,0 +1,39 @@
+import { requireFinanceAdmin } from '@/features/finance/authorization';
+import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
+import { createLoanPayment, listLoanPayments } from '@/features/finance/repository';
+import {
+  InputValidationError,
+  parseLoanPaymentInput,
+  parseObjectJson,
+} from '@/features/finance/validation';
+
+export async function GET(_request: Request, { params }: RouteContext<'/api/loans/[id]/payments'>) {
+  try {
+    const principal = await requireFinanceAdmin();
+    const { id } = await params;
+    const payments = await listLoanPayments(principal.subject, id);
+    return jsonResponse({ payments });
+  } catch (error) {
+    return errorResponse(error, 'loans.payments.list');
+  }
+}
+
+export async function POST(request: Request, { params }: RouteContext<'/api/loans/[id]/payments'>) {
+  try {
+    assertSameOrigin(request);
+    const principal = await requireFinanceAdmin();
+    const idempotencyKey = request.headers.get('idempotency-key')?.trim();
+    if (
+      !idempotencyKey ||
+      !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(idempotencyKey)
+    ) {
+      throw new InputValidationError('A valid idempotency key is required for this request.');
+    }
+    const { id } = await params;
+    const input = parseLoanPaymentInput(parseObjectJson(await request.text()));
+    const transaction = await createLoanPayment(principal.subject, id, input, idempotencyKey);
+    return jsonResponse({ transaction }, 201);
+  } catch (error) {
+    return errorResponse(error, 'loans.payment.create');
+  }
+}

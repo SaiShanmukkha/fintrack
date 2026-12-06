@@ -17,6 +17,7 @@ export default function TransactionsPage() {
             Transactions
           </Link>
           <Link href="/recurring">Recurring</Link>
+          <Link href="/loans">Loans</Link>
         </nav>
         <span className="local-workspace-label">
           <i /> Local workspace
@@ -33,6 +34,7 @@ export default function TransactionsPage() {
           Transactions
         </Link>
         <Link href="/recurring">Recurring</Link>
+        <Link href="/loans">Loans</Link>
       </nav>
     </div>
   );

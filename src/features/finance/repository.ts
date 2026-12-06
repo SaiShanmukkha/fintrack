@@ -8,18 +8,33 @@ import {
   defaultCategories,
   type AccountRecord,
   type CategoryRecord,
+  type CreateLoanInput,
+  type CreateLoanPaymentInput,
   type CreateAccountInput,
   type CreateCategoryInput,
   type CreateRefundInput,
   type CreateRecurringScheduleInput,
   type CreateTransactionInput,
+  type LoanInterestMethod,
+  type LoanRecord,
+  type LoanStatus,
   type RecurringScheduleRecord,
   type RecurringStatus,
   type TransactionFilters,
   type TransactionRecord,
 } from './types';
-import { InputValidationError, normalizeName, parsePositiveMoneyInput } from './validation';
+import {
+  InputValidationError,
+  normalizeName,
+  parseMoneyInput,
+  parsePositiveMoneyInput,
+} from './validation';
 import { dateOnly, nextOccurrenceDate } from './recurrence';
+import {
+  allocateLoanPayment,
+  calculateEstimatedMonthlyPaymentMinorUnits,
+  calculateMonthlyInterestMinorUnits,
+} from './loan-calculations';
 
 type AccountDocument = {
   _id: ObjectId;
@@ -54,7 +69,7 @@ type CategoryDocument = {
 type TransactionDocument = {
   _id: ObjectId;
   ownerId: string;
-  type: 'income' | 'expense' | 'transfer' | 'refund';
+  type: 'income' | 'expense' | 'transfer' | 'refund' | 'loan-payment';
   idempotencyKey: string;
   idempotencyFingerprint: string;
   accountId: ObjectId;
@@ -64,12 +79,38 @@ type TransactionDocument = {
   refundedMinorUnits: number;
   recurringScheduleId: ObjectId | null;
   recurringDueDate: Date | null;
+  loanId: ObjectId | null;
+  principalMinorUnits: number;
+  interestMinorUnits: number;
   amountMinorUnits: number;
   currency: string;
   description: string;
   notes: string;
   transactionDate: Date;
   createdAt: Date;
+  schemaVersion: 1;
+};
+
+type LoanDocument = {
+  _id: ObjectId;
+  ownerId: string;
+  name: string;
+  lender: string;
+  type: LoanRecord['type'];
+  currency: string;
+  originalPrincipalMinorUnits: number;
+  outstandingPrincipalMinorUnits: number;
+  annualRateBasisPoints: number | null;
+  termMonths: number | null;
+  paymentDayOfMonth: number;
+  interestMethod: LoanInterestMethod;
+  originationDate: Date;
+  nextPaymentDate: Date;
+  status: LoanStatus;
+  idempotencyKey: string;
+  idempotencyFingerprint: string;
+  createdAt: Date;
+  updatedAt: Date;
   schemaVersion: 1;
 };
 
@@ -108,6 +149,10 @@ function transactionCollection(db: Db): Collection<TransactionDocument> {
   return db.collection<TransactionDocument>('transactions');
 }
 
+function loanCollection(db: Db): Collection<LoanDocument> {
+  return db.collection<LoanDocument>('loans');
+}
+
 function transactionFingerprint(input: CreateTransactionInput): string {
   const request = {
     type: input.type,
@@ -126,6 +171,335 @@ async function database(): Promise<Db> {
   const db = await getDatabase();
   await applyFinanceMigrations(db);
   return db;
+}
+
+function rateBasisPoints(value: string): number | null {
+  if (!value) return null;
+  const [whole, fraction = ''] = value.split('.');
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+}
+
+function loanFingerprint(input: CreateLoanInput): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        ...input,
+        originationDate: input.originationDate.toISOString(),
+        firstPaymentDate: input.firstPaymentDate.toISOString(),
+      }),
+    )
+    .digest('hex');
+}
+
+function loanRecord(document: LoanDocument, totalInterestPaidMinorUnits = 0): LoanRecord {
+  return {
+    id: document._id.toHexString(),
+    name: document.name,
+    lender: document.lender,
+    type: document.type,
+    currency: document.currency,
+    originalPrincipalMinorUnits: document.originalPrincipalMinorUnits,
+    outstandingPrincipalMinorUnits: document.outstandingPrincipalMinorUnits,
+    annualRateBasisPoints: document.annualRateBasisPoints,
+    termMonths: document.termMonths,
+    paymentDayOfMonth: document.paymentDayOfMonth,
+    estimatedMonthlyPaymentMinorUnits:
+      document.interestMethod === 'fixed-apr' &&
+      document.annualRateBasisPoints !== null &&
+      document.termMonths !== null
+        ? calculateEstimatedMonthlyPaymentMinorUnits(
+            document.originalPrincipalMinorUnits,
+            document.annualRateBasisPoints,
+            document.termMonths,
+          )
+        : null,
+    interestMethod: document.interestMethod,
+    originationDate: dateOnly(document.originationDate),
+    nextPaymentDate: dateOnly(document.nextPaymentDate),
+    totalInterestPaidMinorUnits,
+    status: document.status,
+    createdAt: document.createdAt.toISOString(),
+    updatedAt: document.updatedAt.toISOString(),
+    schemaVersion: document.schemaVersion,
+  };
+}
+
+export async function listLoans(ownerId: string): Promise<LoanRecord[]> {
+  const db = await database();
+  const documents = await loanCollection(db)
+    .find({ ownerId })
+    .sort({ status: 1, updatedAt: -1 })
+    .toArray();
+  if (!documents.length) return [];
+  const interestTotals = await transactionCollection(db)
+    .aggregate<{ _id: ObjectId; total: number }>([
+      {
+        $match: {
+          ownerId,
+          type: 'loan-payment',
+          loanId: { $in: documents.map((loan) => loan._id) },
+        },
+      },
+      { $group: { _id: '$loanId', total: { $sum: '$interestMinorUnits' } } },
+    ])
+    .toArray();
+  const totalByLoan = new Map(
+    interestTotals.map((entry) => [entry._id.toHexString(), entry.total]),
+  );
+  return documents.map((document) =>
+    loanRecord(document, totalByLoan.get(document._id.toHexString()) ?? 0),
+  );
+}
+
+export async function createLoan(
+  ownerId: string,
+  input: CreateLoanInput,
+  idempotencyKey: string,
+): Promise<LoanRecord> {
+  const db = await database();
+  const collection = loanCollection(db);
+  const fingerprint = loanFingerprint(input);
+  const existing = await collection.findOne({ ownerId, idempotencyKey });
+  if (existing) {
+    if (existing.idempotencyFingerprint !== fingerprint) {
+      throw new InputValidationError(
+        'This request key was already used with different loan details. Close the form and start again.',
+      );
+    }
+    return (await listLoans(ownerId)).find((loan) => loan.id === existing._id.toHexString())!;
+  }
+
+  const principalMinorUnits = parsePositiveMoneyInput(input.principal, input.currency);
+  const now = new Date();
+  const document: LoanDocument = {
+    _id: new ObjectId(),
+    ownerId,
+    name: input.name,
+    lender: input.lender,
+    type: input.type,
+    currency: input.currency,
+    originalPrincipalMinorUnits: principalMinorUnits,
+    outstandingPrincipalMinorUnits: principalMinorUnits,
+    annualRateBasisPoints: rateBasisPoints(input.annualRatePercent),
+    termMonths: input.termMonths,
+    paymentDayOfMonth: input.firstPaymentDate.getUTCDate(),
+    interestMethod: input.interestMethod,
+    originationDate: input.originationDate,
+    nextPaymentDate: input.firstPaymentDate,
+    status: 'active',
+    idempotencyKey,
+    idempotencyFingerprint: fingerprint,
+    createdAt: now,
+    updatedAt: now,
+    schemaVersion: 1,
+  };
+  try {
+    await collection.insertOne(document);
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    const duplicate = await collection.findOne({ ownerId, idempotencyKey });
+    if (!duplicate) throw error;
+    if (duplicate.idempotencyFingerprint !== fingerprint) {
+      throw new InputValidationError(
+        'This request key was already used with different loan details. Close the form and start again.',
+      );
+    }
+    return (await listLoans(ownerId)).find((loan) => loan.id === duplicate._id.toHexString())!;
+  }
+  return loanRecord(document);
+}
+
+function loanPaymentFingerprint(loanId: string, input: CreateLoanPaymentInput): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        loanId,
+        accountId: input.accountId,
+        amount: input.amount,
+        interestAmount: input.interestAmount ?? null,
+        description: input.description,
+        notes: input.notes,
+        transactionDate: input.transactionDate.toISOString(),
+      }),
+    )
+    .digest('hex');
+}
+
+export async function createLoanPayment(
+  ownerId: string,
+  loanId: string,
+  input: CreateLoanPaymentInput,
+  idempotencyKey: string,
+): Promise<TransactionRecord> {
+  if (!ObjectId.isValid(loanId)) throw new InputValidationError('Choose a valid loan.');
+  if (!ObjectId.isValid(input.accountId))
+    throw new InputValidationError('Choose an active cash account.');
+
+  const db = await database();
+  const transactions = transactionCollection(db);
+  const loanObjectId = new ObjectId(loanId);
+  const fingerprint = loanPaymentFingerprint(loanId, input);
+  const existing = await transactions.findOne({ ownerId, idempotencyKey });
+  if (existing) {
+    if (existing.idempotencyFingerprint !== fingerprint) {
+      throw new InputValidationError(
+        'This request key was already used with different payment details. Close the form and start again.',
+      );
+    }
+    return (await populateTransactionRecords(db, ownerId, [existing]))[0];
+  }
+
+  const session: ClientSession = (await getMongoClient()).startSession();
+  let document: TransactionDocument | undefined;
+  try {
+    await session.withTransaction(async () => {
+      document = undefined;
+      const duplicate = await transactions.findOne({ ownerId, idempotencyKey }, { session });
+      if (duplicate) {
+        if (duplicate.idempotencyFingerprint !== fingerprint) {
+          throw new InputValidationError(
+            'This request key was already used with different payment details. Close the form and start again.',
+          );
+        }
+        document = duplicate;
+        return;
+      }
+
+      const loan = await loanCollection(db).findOne(
+        { _id: loanObjectId, ownerId, status: 'active' },
+        { session },
+      );
+      if (!loan) throw new InputValidationError('Choose an active loan.');
+      const account = await accountCollection(db).findOne(
+        { _id: new ObjectId(input.accountId), ownerId, archived: false },
+        { session },
+      );
+      if (!account) throw new InputValidationError('Choose an active cash account.');
+      if (account.currency !== loan.currency) {
+        throw new InputValidationError('The payment account must use the loan currency.');
+      }
+
+      const amountMinorUnits = parsePositiveMoneyInput(input.amount, loan.currency);
+      let interestMinorUnits: number;
+      if (loan.interestMethod === 'fixed-apr') {
+        if (loan.annualRateBasisPoints === null) {
+          throw new Error('Fixed APR loan is missing its annual rate.');
+        }
+        interestMinorUnits = calculateMonthlyInterestMinorUnits(
+          loan.outstandingPrincipalMinorUnits,
+          loan.annualRateBasisPoints,
+        );
+      } else {
+        if (!input.interestAmount) {
+          throw new InputValidationError('Enter the interest amount from the lender statement.');
+        }
+        interestMinorUnits = parseMoneyInput(input.interestAmount, loan.currency);
+        if (interestMinorUnits < 0) {
+          throw new InputValidationError('Interest amount must not be negative.');
+        }
+      }
+
+      let allocation: { principalMinorUnits: number; interestMinorUnits: number };
+      try {
+        allocation = allocateLoanPayment(
+          amountMinorUnits,
+          interestMinorUnits,
+          loan.outstandingPrincipalMinorUnits,
+        );
+      } catch (error) {
+        if (error instanceof RangeError) throw new InputValidationError(error.message);
+        throw error;
+      }
+
+      let nextPaymentDate = loan.nextPaymentDate;
+      let scheduleSteps = 0;
+      do {
+        nextPaymentDate = nextOccurrenceDate(nextPaymentDate, 'monthly', loan.paymentDayOfMonth);
+        scheduleSteps += 1;
+        if (scheduleSteps > 1_200) {
+          throw new InputValidationError('Payment date is too far in the future.');
+        }
+      } while (nextPaymentDate <= input.transactionDate);
+      const outstandingPrincipalMinorUnits =
+        loan.outstandingPrincipalMinorUnits - allocation.principalMinorUnits;
+      const updatedLoan = await loanCollection(db).updateOne(
+        {
+          _id: loan._id,
+          ownerId,
+          status: 'active',
+          outstandingPrincipalMinorUnits: loan.outstandingPrincipalMinorUnits,
+        },
+        {
+          $set: {
+            outstandingPrincipalMinorUnits,
+            nextPaymentDate,
+            status: outstandingPrincipalMinorUnits === 0 ? 'paid-off' : 'active',
+            updatedAt: new Date(),
+          },
+        },
+        { session },
+      );
+      if (updatedLoan.matchedCount !== 1) {
+        throw new InputValidationError('This loan changed while you were recording the payment.');
+      }
+
+      const payment: TransactionDocument = {
+        _id: new ObjectId(),
+        ownerId,
+        type: 'loan-payment',
+        idempotencyKey,
+        idempotencyFingerprint: fingerprint,
+        accountId: account._id,
+        destinationAccountId: null,
+        categoryId: null,
+        refundOfTransactionId: null,
+        refundedMinorUnits: 0,
+        recurringScheduleId: null,
+        recurringDueDate: null,
+        loanId: loan._id,
+        principalMinorUnits: allocation.principalMinorUnits,
+        interestMinorUnits: allocation.interestMinorUnits,
+        amountMinorUnits,
+        currency: loan.currency,
+        description: input.description,
+        notes: input.notes,
+        transactionDate: input.transactionDate,
+        createdAt: new Date(),
+        schemaVersion: 1,
+      };
+      await transactions.insertOne(payment, { session });
+      document = payment;
+    });
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    const duplicate = await transactions.findOne({ ownerId, idempotencyKey });
+    if (!duplicate) throw error;
+    if (duplicate.idempotencyFingerprint !== fingerprint) {
+      throw new InputValidationError(
+        'This request key was already used with different payment details. Close the form and start again.',
+      );
+    }
+    document = duplicate;
+  } finally {
+    await session.endSession();
+  }
+
+  if (!document) throw new Error('Loan payment completed without a ledger entry.');
+  return (await populateTransactionRecords(db, ownerId, [document]))[0];
+}
+
+export async function listLoanPayments(
+  ownerId: string,
+  loanId: string,
+): Promise<TransactionRecord[]> {
+  if (!ObjectId.isValid(loanId)) return [];
+  const db = await database();
+  const documents = await transactionCollection(db)
+    .find({ ownerId, type: 'loan-payment', loanId: new ObjectId(loanId) })
+    .sort({ transactionDate: -1, _id: -1 })
+    .limit(100)
+    .toArray();
+  return populateTransactionRecords(db, ownerId, documents);
 }
 
 async function seedDefaultCategories(db: Db, ownerId: string): Promise<void> {
@@ -378,10 +752,12 @@ function transactionRecord(
   document: TransactionDocument,
   accountNames: Map<string, string>,
   categoryNames: Map<string, string>,
+  loanNames: Map<string, string>,
 ): TransactionRecord {
   const accountId = document.accountId.toHexString();
   const destinationAccountId = document.destinationAccountId?.toHexString() ?? null;
   const categoryId = document.categoryId?.toHexString() ?? null;
+  const loanId = document.loanId?.toHexString() ?? null;
   return {
     id: document._id.toHexString(),
     type: document.type,
@@ -397,6 +773,10 @@ function transactionRecord(
     refundedMinorUnits: document.refundedMinorUnits,
     recurringScheduleId: document.recurringScheduleId?.toHexString() ?? null,
     recurringDueDate: document.recurringDueDate ? dateOnly(document.recurringDueDate) : null,
+    loanId,
+    loanName: loanId ? (loanNames.get(loanId) ?? 'Unavailable loan') : null,
+    principalMinorUnits: document.principalMinorUnits,
+    interestMinorUnits: document.interestMinorUnits,
     amountMinorUnits: document.amountMinorUnits,
     currency: document.currency,
     description: document.description,
@@ -489,6 +869,9 @@ export async function createTransaction(
     refundedMinorUnits: 0,
     recurringScheduleId: null,
     recurringDueDate: null,
+    loanId: null,
+    principalMinorUnits: 0,
+    interestMinorUnits: 0,
     amountMinorUnits,
     currency: sourceAccount.currency,
     description: input.description,
@@ -516,7 +899,7 @@ export async function createTransaction(
   }
   const categoryNames = new Map<string, string>();
   if (category && categoryId) categoryNames.set(categoryId.toHexString(), category.name);
-  return transactionRecord(document, accountNames, categoryNames);
+  return transactionRecord(document, accountNames, categoryNames, new Map());
 }
 
 function refundFingerprint(originalTransactionId: string, input: CreateRefundInput): string {
@@ -616,6 +999,9 @@ export async function createRefund(
         refundedMinorUnits: 0,
         recurringScheduleId: null,
         recurringDueDate: null,
+        loanId: null,
+        principalMinorUnits: 0,
+        interestMinorUnits: 0,
         amountMinorUnits,
         currency: original.currency,
         description: input.description,
@@ -918,6 +1304,9 @@ export async function recordRecurringPayment(
         refundedMinorUnits: 0,
         recurringScheduleId: schedule._id,
         recurringDueDate: schedule.nextDueDate,
+        loanId: null,
+        principalMinorUnits: 0,
+        interestMinorUnits: 0,
         amountMinorUnits: schedule.amountMinorUnits,
         currency: schedule.currency,
         description: schedule.name,
@@ -1000,6 +1389,7 @@ async function populateTransactionRecords(
 ): Promise<TransactionRecord[]> {
   const accountIds = new Map<string, ObjectId>();
   const categoryIds = new Map<string, ObjectId>();
+  const loanIds = new Map<string, ObjectId>();
   for (const document of documents) {
     accountIds.set(document.accountId.toHexString(), document.accountId);
     if (document.destinationAccountId) {
@@ -1007,8 +1397,9 @@ async function populateTransactionRecords(
     }
     if (document.categoryId)
       categoryIds.set(document.categoryId.toHexString(), document.categoryId);
+    if (document.loanId) loanIds.set(document.loanId.toHexString(), document.loanId);
   }
-  const [accounts, categories] = await Promise.all([
+  const [accounts, categories, loans] = await Promise.all([
     accountIds.size
       ? accountCollection(db)
           .find({ ownerId, _id: { $in: [...accountIds.values()] } })
@@ -1021,6 +1412,12 @@ async function populateTransactionRecords(
           .project({ _id: 1, name: 1 })
           .toArray()
       : [],
+    loanIds.size
+      ? loanCollection(db)
+          .find({ ownerId, _id: { $in: [...loanIds.values()] } })
+          .project({ _id: 1, name: 1 })
+          .toArray()
+      : [],
   ]);
   const accountNames = new Map(
     accounts.map((account) => [account._id.toHexString(), account.name]),
@@ -1028,5 +1425,8 @@ async function populateTransactionRecords(
   const categoryNames = new Map(
     categories.map((category) => [category._id.toHexString(), category.name]),
   );
-  return documents.map((document) => transactionRecord(document, accountNames, categoryNames));
+  const loanNames = new Map(loans.map((loan) => [loan._id.toHexString(), loan.name]));
+  return documents.map((document) =>
+    transactionRecord(document, accountNames, categoryNames, loanNames),
+  );
 }

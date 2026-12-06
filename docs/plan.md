@@ -143,7 +143,7 @@ Once the repo checks and release path are in place:
 4. Linked partial refunds (implemented); transaction corrections remain follow-up work.
 5. Recurring income/expense schedules with manual occurrence recording (implemented); push/email
    reminders remain follow-up work.
-6. Loans, interest assumptions, and repayment tracking.
+6. Loans, interest assumptions, and repayment tracking (implemented).
 7. Reports, analytics, and export.
 8. Shared users and fine-grained permissions.
 9. Receipt storage and AI-assisted extraction with user review.
@@ -156,6 +156,10 @@ same-currency account transfers, filtered/paginated history, linked partial refu
 derived from opening balances plus ledger movements, with per-request idempotency. Corrections/void
 history and payroll components remain follow-on features. Recurring schedules use migrations `0005`
 and `0006`, support income and expenses, and advance only when a user records the due occurrence.
+Loans use migration `0007`, owner-scoped loan records, fixed APR estimates or lender-entered
+interest, and idempotent repayments that post to the account ledger with separate principal and
+interest amounts. The loan page shows balances, payoff progress, estimated payments, and payment
+history. Loan payment entries reduce account cash balances by the full payment amount.
 
 ## Initial implementation scope
 
