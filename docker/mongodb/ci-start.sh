@@ -23,7 +23,7 @@ for attempt in $(seq 1 60); do
   sleep 2
 done
 
-if [ "$mongo_ready" != true ]; then
+if [[ "$mongo_ready" != true ]]; then
   echo "MongoDB did not become ready within 120 seconds." >&2
   exit 1
 fi
