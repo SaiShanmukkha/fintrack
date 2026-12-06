@@ -104,7 +104,11 @@ test('income, expenses, and transfers update account balances', async ({ page })
   await page.locator('input[name="amount"]').fill('25.00');
   await page.locator('input[name="description"]').fill('Playwright groceries');
   await page.getByRole('button', { name: /save transaction/i }).click();
-  await expect(page.getByText('Playwright groceries')).toBeVisible();
+  const groceriesTransaction = page
+    .locator('.ledger-row')
+    .filter({ hasText: checkingName })
+    .filter({ hasText: 'Playwright groceries' });
+  await expect(groceriesTransaction).toBeVisible();
 
   await page.getByRole('button', { name: 'Add transaction' }).click();
   await page.locator('select[name="type"]').selectOption('income');
@@ -113,7 +117,12 @@ test('income, expenses, and transfers update account balances', async ({ page })
   await page.locator('input[name="amount"]').fill('500.00');
   await page.locator('input[name="description"]').fill('Playwright paycheck');
   await page.getByRole('button', { name: /save transaction/i }).click();
-  await expect(page.getByText('Playwright paycheck')).toBeVisible();
+  await expect(
+    page
+      .locator('.ledger-row')
+      .filter({ hasText: checkingName })
+      .filter({ hasText: 'Playwright paycheck' }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Add transaction' }).click();
   await page.locator('select[name="type"]').selectOption('transfer');
@@ -122,13 +131,25 @@ test('income, expenses, and transfers update account balances', async ({ page })
   await page.locator('input[name="amount"]').fill('100.00');
   await page.locator('input[name="description"]').fill('Playwright savings transfer');
   await page.getByRole('button', { name: /save transaction/i }).click();
-  await expect(page.getByText('Playwright savings transfer')).toBeVisible();
+  await expect(
+    page
+      .locator('.ledger-row')
+      .filter({ hasText: checkingName })
+      .filter({ hasText: 'Playwright savings transfer' }),
+  ).toBeVisible();
 
-  await page.getByRole('button', { name: 'Record refund for Playwright groceries' }).click();
+  await groceriesTransaction
+    .getByRole('button', { name: 'Record refund for Playwright groceries' })
+    .click();
   await page.locator('input[name="amount"]').fill('10.00');
   await page.locator('input[name="description"]').fill('Playwright grocery refund');
-  await page.getByRole('button', { name: 'Record refund' }).click();
-  await expect(page.getByText('Playwright grocery refund')).toBeVisible();
+  await page.getByRole('button', { name: 'Record refund', exact: true }).click();
+  await expect(
+    page
+      .locator('.ledger-row')
+      .filter({ hasText: checkingName })
+      .filter({ hasText: 'Playwright grocery refund' }),
+  ).toBeVisible();
 
   await page.goto('/accounts');
   await waitForAccountsToLoad(page);
