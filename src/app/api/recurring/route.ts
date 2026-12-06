@@ -1,11 +1,12 @@
 import { requireFinanceAdmin } from '@/features/finance/authorization';
-import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
-import { createRecurringSchedule, listRecurringSchedules } from '@/features/finance/repository';
 import {
-  InputValidationError,
-  parseObjectJson,
-  parseRecurringScheduleInput,
-} from '@/features/finance/validation';
+  assertSameOrigin,
+  errorResponse,
+  jsonResponse,
+  readObjectJson,
+} from '@/features/finance/http';
+import { createRecurringSchedule, listRecurringSchedules } from '@/features/finance/repository';
+import { InputValidationError, parseRecurringScheduleInput } from '@/features/finance/validation';
 
 export async function GET() {
   try {
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
     ) {
       throw new InputValidationError('A valid idempotency key is required for this request.');
     }
-    const input = parseRecurringScheduleInput(parseObjectJson(await request.text()));
+    const input = parseRecurringScheduleInput(await readObjectJson(request));
     const schedule = await createRecurringSchedule(principal.subject, input, idempotencyKey);
     return jsonResponse({ schedule }, 201);
   } catch (error) {

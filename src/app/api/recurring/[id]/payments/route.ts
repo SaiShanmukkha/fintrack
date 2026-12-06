@@ -1,11 +1,12 @@
 import { requireFinanceAdmin } from '@/features/finance/authorization';
-import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
-import { recordRecurringPayment } from '@/features/finance/repository';
 import {
-  InputValidationError,
-  parseObjectJson,
-  parseRecurringPaymentInput,
-} from '@/features/finance/validation';
+  assertSameOrigin,
+  errorResponse,
+  jsonResponse,
+  readObjectJson,
+} from '@/features/finance/http';
+import { recordRecurringPayment } from '@/features/finance/repository';
+import { InputValidationError, parseRecurringPaymentInput } from '@/features/finance/validation';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -19,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       throw new InputValidationError('A valid idempotency key is required for this request.');
     }
     const { id } = await params;
-    const payment = parseRecurringPaymentInput(parseObjectJson(await request.text()));
+    const payment = parseRecurringPaymentInput(await readObjectJson(request));
     const transaction = await recordRecurringPayment(
       principal.subject,
       id,
