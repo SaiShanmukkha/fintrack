@@ -18,6 +18,7 @@ export default function CategoriesPage() {
           <Link href="/transactions">Transactions</Link>
           <Link href="/recurring">Recurring</Link>
           <Link href="/loans">Loans</Link>
+          <Link href="/reports">Reports</Link>
         </nav>
         <span className="local-workspace-label">
           <i /> Local workspace
@@ -35,6 +36,7 @@ export default function CategoriesPage() {
         <Link href="/transactions">Transactions</Link>
         <Link href="/recurring">Recurring</Link>
         <Link href="/loans">Loans</Link>
+        <Link href="/reports">Reports</Link>
       </nav>
     </div>
   );

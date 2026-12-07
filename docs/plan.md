@@ -144,7 +144,8 @@ Once the repo checks and release path are in place:
 5. Recurring income/expense schedules with manual occurrence recording (implemented); push/email
    reminders remain follow-up work.
 6. Loans, interest assumptions, and repayment tracking (implemented).
-7. Reports, analytics, and export.
+7. Reports and analytics (preset-period cash flow, category breakdowns, refunds, loans, and
+   multi-currency summaries implemented); export remains follow-up work.
 8. Shared users and fine-grained permissions.
 9. Receipt storage and AI-assisted extraction with user review.
 
@@ -163,6 +164,11 @@ history. Payments must be dated on or after origination and recorded chronologic
 use a credit-card account as the funding source. Fixed APR applies one monthly estimate per recorded
 payment; use statement interest for irregular timing or multiple payments within a period. Loan
 payment entries reduce account balances by the full payment amount.
+
+Reports are read-only owner-scoped aggregations over the ledger. They group by currency, separate
+income, gross expenses, refunds, net expenses, and loan cash outflows, and show monthly cash flow,
+spending by category, and income by category for preset periods. Transfers are excluded and no
+exchange-rate conversion is applied. Export remains follow-up work.
 
 ## Initial implementation scope
 

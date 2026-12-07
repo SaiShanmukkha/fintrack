@@ -13,7 +13,7 @@ const navItems = [
   { label: 'Transactions', icon: 'activity', href: '/transactions' },
   { label: 'Recurring', icon: 'calendar', href: '/recurring' },
   { label: 'Loans', icon: 'credit-card', href: '/loans' },
-  { label: 'Reports', icon: 'chart' },
+  { label: 'Reports', icon: 'chart', href: '/reports' },
 ] as const;
 const mobileNavItems = [
   navItems[0],
@@ -22,6 +22,7 @@ const mobileNavItems = [
   navItems[3],
   navItems[4],
   navItems[5],
+  navItems[6],
 ] as const;
 
 const transactions = [
@@ -150,31 +151,18 @@ export function Dashboard() {
 
         <nav className="primary-nav" aria-label="Finance sections">
           <p className="nav-caption">WORKSPACE</p>
-          {navItems.map((item) =>
-            'href' in item ? (
-              <Link
-                className={`nav-item ${pathname === item.href ? 'is-active' : ''}`}
-                href={item.href}
-                aria-label={item.label}
-                aria-current={pathname === item.href ? 'page' : undefined}
-                key={item.label}
-              >
-                <NavIcon item={item} />
-                <span>{item.label}</span>
-              </Link>
-            ) : (
-              <span
-                className="nav-item is-disabled"
-                aria-disabled="true"
-                title="Coming soon"
-                key={item.label}
-              >
-                <NavIcon item={item} />
-                <span>{item.label}</span>
-                <small className="nav-soon">Soon</small>
-              </span>
-            ),
-          )}
+          {navItems.map((item) => (
+            <Link
+              className={`nav-item ${pathname === item.href ? 'is-active' : ''}`}
+              href={item.href}
+              aria-label={item.label}
+              aria-current={pathname === item.href ? 'page' : undefined}
+              key={item.label}
+            >
+              <NavIcon item={item} />
+              <span>{item.label}</span>
+            </Link>
+          ))}
           <p className="nav-caption nav-caption-spaced">PREFERENCES</p>
           <span className="nav-item is-disabled" aria-disabled="true" title="Coming soon">
             <DashboardIcon name="settings" />
