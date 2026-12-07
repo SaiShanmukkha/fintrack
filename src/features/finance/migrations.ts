@@ -1,7 +1,9 @@
 import 'server-only';
 
-import type { Db, Document } from 'mongodb';
+import { ObjectId, type Db, type Document } from 'mongodb';
 import { logger } from '@/lib/logger';
+import { defaultCategories } from './types';
+import { normalizeName } from './validation';
 
 type CollectionSpec = { name: string; validator: Document };
 
@@ -670,5 +672,80 @@ export async function applyFinanceMigrations(db: Db): Promise<void> {
         { ownerId: 1, idempotencyKey: 1 },
         { unique: true, name: 'loans_owner_idempotency_unique' },
       );
+  });
+
+  await applyMigration(db, '0008-default-category-identifiers', 8, async () => {
+    const categories = db.collection<{
+      _id: import('mongodb').ObjectId;
+      ownerId: string;
+      type: 'income' | 'expense';
+      normalizedName: string;
+      isDefault: boolean;
+      defaultKey?: string;
+    }>('categories');
+    const owners = await categories.distinct('ownerId', { isDefault: true });
+    const defaults = defaultCategories.map((category) => ({
+      ...category,
+      defaultKey: `${category.type}:${normalizeName(category.name)}`,
+      normalizedName: normalizeName(category.name),
+    }));
+
+    for (const ownerId of owners) {
+      if (typeof ownerId !== 'string') continue;
+      const ownerCategories = await categories
+        .find({ ownerId, isDefault: true })
+        .sort({ createdAt: 1, _id: 1 })
+        .toArray();
+      const assignedKeys = new Set(
+        ownerCategories.flatMap((category) => (category.defaultKey ? [category.defaultKey] : [])),
+      );
+      const unassigned = ownerCategories.filter((category) => !category.defaultKey);
+      const assignments = new Map<string, string>();
+
+      for (const category of unassigned) {
+        const matchingDefault = defaults.find(
+          (candidate) =>
+            candidate.type === category.type &&
+            candidate.normalizedName === category.normalizedName &&
+            !assignedKeys.has(candidate.defaultKey),
+        );
+        if (!matchingDefault) continue;
+        assignments.set(category._id.toHexString(), matchingDefault.defaultKey);
+        assignedKeys.add(matchingDefault.defaultKey);
+      }
+
+      const remainingDefaults = defaults.filter((item) => !assignedKeys.has(item.defaultKey));
+      const remainingCategories = unassigned.filter(
+        (category) => !assignments.has(category._id.toHexString()),
+      );
+      for (const category of remainingCategories) {
+        const matchingDefault =
+          remainingDefaults.find((item) => item.type === category.type) ?? remainingDefaults[0];
+        if (!matchingDefault) break;
+        assignments.set(category._id.toHexString(), matchingDefault.defaultKey);
+        assignedKeys.add(matchingDefault.defaultKey);
+        remainingDefaults.splice(remainingDefaults.indexOf(matchingDefault), 1);
+      }
+
+      if (assignments.size) {
+        await categories.bulkWrite(
+          [...assignments].map(([id, defaultKey]) => ({
+            updateOne: {
+              filter: { _id: new ObjectId(id), ownerId, defaultKey: { $exists: false } },
+              update: { $set: { defaultKey } },
+            },
+          })),
+        );
+      }
+    }
+
+    await categories.createIndex(
+      { ownerId: 1, defaultKey: 1 },
+      {
+        unique: true,
+        name: 'categories_owner_default_key_unique',
+        partialFilterExpression: { defaultKey: { $type: 'string' } },
+      },
+    );
   });
 }

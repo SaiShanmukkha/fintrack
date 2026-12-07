@@ -60,6 +60,7 @@ type CategoryDocument = {
   icon: string;
   color: string;
   isDefault: boolean;
+  defaultKey?: string;
   archived: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -546,13 +547,13 @@ async function seedDefaultCategories(db: Db, ownerId: string): Promise<void> {
         updateOne: {
           filter: {
             ownerId,
-            type: category.type,
-            normalizedName: normalizeName(category.name),
+            defaultKey: `${category.type}:${normalizeName(category.name)}`,
           },
           update: {
             $setOnInsert: {
               ownerId,
               ...category,
+              defaultKey: `${category.type}:${normalizeName(category.name)}`,
               normalizedName: normalizeName(category.name),
               isDefault: true,
               archived: false,

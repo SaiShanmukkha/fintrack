@@ -46,6 +46,15 @@ describe('finance repositories against MongoDB', () => {
     expect(seeded.map((category) => category.name)).toEqual(
       expect.arrayContaining(['Housing', 'Internet', 'Household supplies', 'Stock compensation']),
     );
+    const housingToRename = seeded.find((category) => category.name === 'Housing');
+    expect(housingToRename).toBeDefined();
+    await updateCategory(ownerId, housingToRename!.id, { name: 'Rent' });
+    const afterRename = await listCategories(ownerId);
+    expect(afterRename.filter((category) => category.name === 'Housing')).toHaveLength(0);
+    expect(afterRename.find((category) => category.id === housingToRename!.id)).toMatchObject({
+      name: 'Rent',
+      isDefault: true,
+    });
 
     const category = await createCategory(ownerId, {
       name: 'Pet care',

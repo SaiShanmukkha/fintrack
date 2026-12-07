@@ -37,6 +37,9 @@ currencies.
   stock compensation, housing, internet, shared household supplies, utilities, health insurance,
   retirement contributions, transportation, and recurring subscriptions. Defaults can be
   renamed or archived, but are never hard-deleted.
+- Migration `0008-default-category-identifiers` assigns stable `defaultKey` values to seeded
+  categories. Renaming a default preserves its identity, so later category seeding will not
+  recreate its original label.
 - `archived`, `createdAt`, and `updatedAt` support reversible retirement while preserving future
   transaction references.
 - A category can be renamed or restyled after use, but its income/expense type is immutable once a
