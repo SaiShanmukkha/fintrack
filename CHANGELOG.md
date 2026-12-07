@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.3.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.3.0...fintrack-v0.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **finance:** harden finance feature integrity ([#11](https://github.com/SaiShanmukkha/fintrack/issues/11)) ([d2823e7](https://github.com/SaiShanmukkha/fintrack/commit/d2823e72df5d58b37429f708ffff3da4eb84677e))
+
 ## [0.3.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.2.0...fintrack-v0.3.0) (2026-12-06)
 
 
