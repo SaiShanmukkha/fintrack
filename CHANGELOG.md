@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.4.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.3.1...fintrack-v0.4.0) (2026-12-07)
+
+
+### Features
+
+* **reports:** add multi-currency financial analytics ([#13](https://github.com/SaiShanmukkha/fintrack/issues/13)) ([c9bd3e5](https://github.com/SaiShanmukkha/fintrack/commit/c9bd3e5996f3fefd4f93463255f59f8dd47c17e5))
+
 ## [0.3.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.3.0...fintrack-v0.3.1) (2026-12-07)
 
 
