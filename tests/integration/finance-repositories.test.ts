@@ -80,6 +80,20 @@ describe('finance repositories against MongoDB', () => {
       currency: 'USD',
       openingBalanceMinorUnits: 0,
     });
+    const creditCard = await createAccount(ownerId, {
+      name: 'Household credit card',
+      institution: 'Local bank',
+      type: 'credit-card',
+      currency: 'USD',
+      openingBalanceMinorUnits: 0,
+    });
+    const euroAccount = await createAccount(ownerId, {
+      name: 'Household EUR checking',
+      institution: 'Local bank',
+      type: 'checking',
+      currency: 'EUR',
+      openingBalanceMinorUnits: 0,
+    });
     const salary = seeded.find((item) => item.name === 'Salary');
     const groceries = seeded.find((item) => item.name === 'Groceries');
     expect(salary).toBeDefined();
@@ -100,6 +114,12 @@ describe('finance repositories against MongoDB', () => {
     await expect(
       createTransaction(ownerId, { ...paycheckInput, amount: '201.25' }, paycheckKey),
     ).rejects.toThrow('already used with different details');
+    const tomorrowUtc = new Date();
+    tomorrowUtc.setUTCDate(tomorrowUtc.getUTCDate() + 1);
+    tomorrowUtc.setUTCHours(0, 0, 0, 0);
+    await expect(
+      createTransaction(ownerId, { ...paycheckInput, transactionDate: tomorrowUtc }, randomUUID()),
+    ).rejects.toThrow('Transaction date cannot be in the future');
     const groceriesExpense = await createTransaction(
       ownerId,
       {
@@ -113,6 +133,9 @@ describe('finance repositories against MongoDB', () => {
       },
       randomUUID(),
     );
+    await expect(updateCategory(ownerId, groceries!.id, { type: 'income' })).rejects.toThrow(
+      'cannot change after it is used',
+    );
     const firstRefundInput = {
       accountId: account.id,
       amount: '10.00',
@@ -120,6 +143,22 @@ describe('finance repositories against MongoDB', () => {
       notes: '',
       transactionDate: new Date('2026-04-15T00:00:00.000Z'),
     } as const;
+    await expect(
+      createRefund(
+        ownerId,
+        groceriesExpense.id,
+        { ...firstRefundInput, transactionDate: new Date('2026-04-12T00:00:00.000Z') },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('on or after the original expense date');
+    await expect(
+      createRefund(
+        ownerId,
+        groceriesExpense.id,
+        { ...firstRefundInput, transactionDate: tomorrowUtc },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('Refund date cannot be in the future');
     const firstRefundKey = randomUUID();
     const firstRefund = await createRefund(
       ownerId,
@@ -184,7 +223,12 @@ describe('finance repositories against MongoDB', () => {
         createRefund(
           ownerId,
           raceExpense.id,
-          { ...firstRefundInput, amount: '7.00', description: 'Concurrent partial refund' },
+          {
+            ...firstRefundInput,
+            amount: '7.00',
+            description: 'Concurrent partial refund',
+            transactionDate: new Date('2026-04-17T00:00:00.000Z'),
+          },
           key,
         ),
       ),
@@ -214,8 +258,20 @@ describe('finance repositories against MongoDB', () => {
     await expect(
       createRecurringSchedule(ownerId, { ...scheduleInput, amount: '51.00' }, scheduleKey),
     ).rejects.toThrow('different schedule details');
+    await expect(updateCategory(ownerId, housing!.id, { type: 'income' })).rejects.toThrow(
+      'cannot change after it is used',
+    );
     const paymentKey = randomUUID();
     const paymentDate = new Date('2026-04-15T00:00:00.000Z');
+    await expect(
+      recordRecurringPayment(
+        ownerId,
+        schedule.id,
+        new Date('2026-04-01T00:00:00.000Z'),
+        new Date('2026-03-31T00:00:00.000Z'),
+        randomUUID(),
+      ),
+    ).rejects.toThrow('before the schedule start date');
     const rentPayment = await recordRecurringPayment(
       ownerId,
       schedule.id,
@@ -242,6 +298,15 @@ describe('finance repositories against MongoDB', () => {
       nextDueDate: '2026-05-01',
       lastPaidDate: '2026-04-15',
     });
+    await expect(
+      recordRecurringPayment(
+        ownerId,
+        schedule.id,
+        new Date('2026-05-01T00:00:00.000Z'),
+        new Date('2026-04-14T00:00:00.000Z'),
+        randomUUID(),
+      ),
+    ).rejects.toThrow('must be recorded in date order');
     expect(await setRecurringScheduleStatus(ownerId, schedule.id, 'paused')).toBe(true);
     await expect(
       recordRecurringPayment(
@@ -272,8 +337,43 @@ describe('finance repositories against MongoDB', () => {
       amount: '100.00',
       description: 'Auto loan payment',
       notes: '',
-      transactionDate: new Date('2026-05-31T00:00:00.000Z'),
+      transactionDate: new Date('2026-05-30T00:00:00.000Z'),
     } as const;
+    await expect(
+      createLoanPayment(
+        ownerId,
+        loan.id,
+        { ...loanPaymentInput, transactionDate: tomorrowUtc },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('Payment date cannot be in the future');
+    await expect(
+      createLoanPayment(
+        ownerId,
+        loan.id,
+        { ...loanPaymentInput, accountId: creditCard.id },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('cannot be funded from a credit card');
+    await expect(
+      createLoanPayment(
+        ownerId,
+        loan.id,
+        { ...loanPaymentInput, accountId: euroAccount.id },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('must use the loan currency');
+    await expect(
+      createLoanPayment(
+        ownerId,
+        loan.id,
+        {
+          ...loanPaymentInput,
+          transactionDate: new Date('2026-03-31T00:00:00.000Z'),
+        },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('on or after the loan origination date');
     const loanPaymentKey = randomUUID();
     const loanPayment = await createLoanPayment(ownerId, loan.id, loanPaymentInput, loanPaymentKey);
     expect((await createLoanPayment(ownerId, loan.id, loanPaymentInput, loanPaymentKey)).id).toBe(
@@ -292,6 +392,119 @@ describe('finance repositories against MongoDB', () => {
       nextPaymentDate: '2026-06-30',
       paymentDayOfMonth: 31,
     });
+    await expect(
+      createLoanPayment(
+        ownerId,
+        loan.id,
+        {
+          ...loanPaymentInput,
+          transactionDate: new Date('2026-05-29T00:00:00.000Z'),
+        },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('must be recorded in date order');
+    const secondLoanPayment = await createLoanPayment(
+      ownerId,
+      loan.id,
+      {
+        ...loanPaymentInput,
+        transactionDate: new Date('2026-06-30T00:00:00.000Z'),
+      },
+      randomUUID(),
+    );
+    expect(secondLoanPayment).toMatchObject({
+      principalMinorUnits: 9090,
+      interestMinorUnits: 910,
+      amountMinorUnits: 10000,
+    });
+    expect((await listLoans(ownerId)).find((item) => item.id === loan.id)).toMatchObject({
+      outstandingPrincipalMinorUnits: 81910,
+      totalInterestPaidMinorUnits: 1910,
+      nextPaymentDate: '2026-07-31',
+      paymentDayOfMonth: 31,
+    });
+
+    const manualLoan = await createLoan(
+      ownerId,
+      {
+        name: 'Statement interest loan',
+        lender: 'Community lender',
+        type: 'personal',
+        currency: 'USD',
+        principal: '50.00',
+        annualRatePercent: '',
+        termMonths: null,
+        interestMethod: 'manual',
+        originationDate: new Date('2026-04-01T00:00:00.000Z'),
+        firstPaymentDate: new Date('2026-05-15T00:00:00.000Z'),
+      },
+      randomUUID(),
+    );
+    expect(manualLoan).toMatchObject({
+      annualRateBasisPoints: null,
+      estimatedMonthlyPaymentMinorUnits: null,
+      status: 'active',
+    });
+    const manualPaymentInput = {
+      accountId: account.id,
+      amount: '20.00',
+      description: 'Statement loan payment',
+      notes: '',
+      transactionDate: new Date('2026-05-15T00:00:00.000Z'),
+    } as const;
+    await expect(
+      createLoanPayment(`${ownerId}-other`, manualLoan.id, manualPaymentInput, randomUUID()),
+    ).rejects.toThrow('Choose an active loan');
+    await expect(
+      createLoanPayment(ownerId, manualLoan.id, manualPaymentInput, randomUUID()),
+    ).rejects.toThrow('Enter the interest amount from the lender statement');
+    const manualPayment = await createLoanPayment(
+      ownerId,
+      manualLoan.id,
+      { ...manualPaymentInput, interestAmount: '2.25' },
+      randomUUID(),
+    );
+    expect(manualPayment).toMatchObject({
+      principalMinorUnits: 1775,
+      interestMinorUnits: 225,
+      amountMinorUnits: 2000,
+    });
+    await expect(
+      createLoanPayment(
+        ownerId,
+        manualLoan.id,
+        {
+          ...manualPaymentInput,
+          amount: '40.00',
+          interestAmount: '0.00',
+          transactionDate: new Date('2026-06-15T00:00:00.000Z'),
+        },
+        randomUUID(),
+      ),
+    ).rejects.toThrow('exceeds the remaining principal');
+    const payoffPayment = await createLoanPayment(
+      ownerId,
+      manualLoan.id,
+      {
+        ...manualPaymentInput,
+        amount: '32.25',
+        interestAmount: '0.00',
+        transactionDate: new Date('2026-06-15T00:00:00.000Z'),
+      },
+      randomUUID(),
+    );
+    expect(payoffPayment).toMatchObject({
+      principalMinorUnits: 3225,
+      interestMinorUnits: 0,
+      amountMinorUnits: 3225,
+    });
+    expect((await listLoans(ownerId)).find((item) => item.id === manualLoan.id)).toMatchObject({
+      outstandingPrincipalMinorUnits: 0,
+      totalInterestPaidMinorUnits: 225,
+      status: 'paid-off',
+    });
+    expect(await setAccountArchived(ownerId, creditCard.id, true)).toBe(true);
+    expect(await setAccountArchived(ownerId, euroAccount.id, true)).toBe(true);
     await createTransaction(
       ownerId,
       {
@@ -307,12 +520,12 @@ describe('finance repositories against MongoDB', () => {
     );
     const updatedAccounts = await listAccounts(ownerId);
     expect(updatedAccounts.find((item) => item.id === account.id)?.currentBalanceMinorUnits).toBe(
-      119775,
+      104550,
     );
     expect(updatedAccounts.find((item) => item.id === savings.id)?.currentBalanceMinorUnits).toBe(
       10000,
     );
-    expect((await listTransactions(ownerId)).total).toBe(9);
+    expect((await listTransactions(ownerId)).total).toBe(12);
     expect(await listRecurringSchedules(`${ownerId}-other`)).toEqual([]);
     expect((await listTransactions(`${ownerId}-other`, { type: 'refund' })).total).toBe(0);
     expect((await listTransactions(`${ownerId}-other`)).total).toBe(0);
@@ -326,7 +539,7 @@ describe('finance repositories against MongoDB', () => {
       (await listAccounts(ownerId, true)).find((item) => item.id === account.id),
     ).toMatchObject({
       archived: true,
-      currentBalanceMinorUnits: 119775,
+      currentBalanceMinorUnits: 104550,
     });
     expect(await setAccountArchived(ownerId, account.id, false)).toBe(true);
     expect(await listAccounts(ownerId)).toHaveLength(2);

@@ -62,6 +62,24 @@ describe('finance input validation', () => {
         firstPaymentDate: '2026-01-01',
       }),
     ).toThrow('First payment date must be on or after the origination date.');
+
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const tomorrowDate = tomorrow.toISOString().slice(0, 10);
+    expect(() =>
+      parseLoanInput({
+        name: 'Future loan',
+        lender: 'Credit union',
+        type: 'auto',
+        currency: 'USD',
+        principal: '25000.00',
+        annualRatePercent: '6.75',
+        termMonths: '60',
+        interestMethod: 'fixed-apr',
+        originationDate: tomorrowDate,
+        firstPaymentDate: tomorrowDate,
+      }),
+    ).toThrow('Origination date cannot be in the future.');
   });
 
   it('validates loan payment accounts, amounts, and statement interest', () => {

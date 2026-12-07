@@ -1,15 +1,16 @@
-import { requireFinanceAdmin } from '@/features/finance/authorization';
-import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
-import { createLoanPayment, listLoanPayments } from '@/features/finance/repository';
+import { getFinancePrincipal, requireFinanceAdmin } from '@/features/finance/authorization';
 import {
-  InputValidationError,
-  parseLoanPaymentInput,
-  parseObjectJson,
-} from '@/features/finance/validation';
+  assertSameOrigin,
+  errorResponse,
+  jsonResponse,
+  readObjectJson,
+} from '@/features/finance/http';
+import { createLoanPayment, listLoanPayments } from '@/features/finance/repository';
+import { InputValidationError, parseLoanPaymentInput } from '@/features/finance/validation';
 
 export async function GET(_request: Request, { params }: RouteContext<'/api/loans/[id]/payments'>) {
   try {
-    const principal = await requireFinanceAdmin();
+    const principal = await getFinancePrincipal();
     const { id } = await params;
     const payments = await listLoanPayments(principal.subject, id);
     return jsonResponse({ payments });
@@ -30,7 +31,7 @@ export async function POST(request: Request, { params }: RouteContext<'/api/loan
       throw new InputValidationError('A valid idempotency key is required for this request.');
     }
     const { id } = await params;
-    const input = parseLoanPaymentInput(parseObjectJson(await request.text()));
+    const input = parseLoanPaymentInput(await readObjectJson(request));
     const transaction = await createLoanPayment(principal.subject, id, input, idempotencyKey);
     return jsonResponse({ transaction }, 201);
   } catch (error) {

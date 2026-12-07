@@ -173,6 +173,15 @@ async function database(): Promise<Db> {
   return db;
 }
 
+function utcToday(): Date {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+function rejectFutureLedgerDate(date: Date, label: string): void {
+  if (date > utcToday()) throw new InputValidationError(`${label} cannot be in the future.`);
+}
+
 function rateBasisPoints(value: string): number | null {
   if (!value) return null;
   const [whole, fraction = ''] = value.split('.');
@@ -370,13 +379,39 @@ export async function createLoanPayment(
         { session },
       );
       if (!loan) throw new InputValidationError('Choose an active loan.');
+      if (input.transactionDate < loan.originationDate) {
+        throw new InputValidationError(
+          'Payment date must be on or after the loan origination date.',
+        );
+      }
+      rejectFutureLedgerDate(input.transactionDate, 'Payment date');
       const account = await accountCollection(db).findOne(
         { _id: new ObjectId(input.accountId), ownerId, archived: false },
         { session },
       );
-      if (!account) throw new InputValidationError('Choose an active cash account.');
+      if (!account) throw new InputValidationError('Choose an active account.');
+      if (account.type === 'credit-card') {
+        throw new InputValidationError(
+          'Loan payments cannot be funded from a credit card account.',
+        );
+      }
       if (account.currency !== loan.currency) {
         throw new InputValidationError('The payment account must use the loan currency.');
+      }
+
+      const newerPayment = await transactions.findOne(
+        {
+          ownerId,
+          type: 'loan-payment',
+          loanId: loan._id,
+          transactionDate: { $gt: input.transactionDate },
+        },
+        { session, projection: { _id: 1 } },
+      );
+      if (newerPayment) {
+        throw new InputValidationError(
+          'Loan payments must be recorded in date order. Record the payment on or after the latest payment date.',
+        );
       }
 
       const amountMinorUnits = parsePositiveMoneyInput(input.amount, loan.currency);
@@ -709,6 +744,27 @@ export async function updateCategory(
 ): Promise<boolean> {
   if (!ObjectId.isValid(id)) return false;
   const db = await database();
+  if (patch.type !== undefined) {
+    const current = await categoryCollection(db).findOne(
+      { _id: new ObjectId(id), ownerId },
+      { projection: { type: 1 } },
+    );
+    if (!current) return false;
+    if (current.type !== patch.type) {
+      const [transactionCount, scheduleCount] = await Promise.all([
+        transactionCollection(db).countDocuments({ ownerId, categoryId: current._id }),
+        db.collection('recurring_schedules').countDocuments({
+          ownerId,
+          categoryId: current._id,
+        }),
+      ]);
+      if (transactionCount > 0 || scheduleCount > 0) {
+        throw new InputValidationError(
+          'A category type cannot change after it is used. Create a new category instead.',
+        );
+      }
+    }
+  }
   const set: Document = { updatedAt: new Date() };
   if (patch.name !== undefined) {
     set.name = patch.name;
@@ -807,6 +863,7 @@ export async function createTransaction(
     }
     return (await populateTransactionRecords(db, ownerId, [existing]))[0];
   }
+  rejectFutureLedgerDate(input.transactionDate, 'Transaction date');
   const sourceAccountId = new ObjectId(input.accountId);
   const sourceAccount = await accountCollection(db).findOne({
     _id: sourceAccountId,
@@ -957,6 +1014,12 @@ export async function createRefund(
         { session },
       );
       if (!original) throw new InputValidationError('Only an existing expense can be refunded.');
+      rejectFutureLedgerDate(input.transactionDate, 'Refund date');
+      if (input.transactionDate < original.transactionDate) {
+        throw new InputValidationError(
+          'Refund date must be on or after the original expense date.',
+        );
+      }
       const refundAccount = await accountCollection(db).findOne(
         { _id: new ObjectId(input.accountId), ownerId, archived: false },
         { session },
@@ -1245,10 +1308,7 @@ export async function recordRecurringPayment(
           'This scheduled payment has already been recorded. Refresh the schedule.',
         );
       }
-      const today = new Date();
-      const todayUtc = new Date(
-        Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
-      );
+      const todayUtc = utcToday();
       if (schedule.nextDueDate > todayUtc) {
         throw new InputValidationError(
           `This payment is not due until ${dateOnly(schedule.nextDueDate)}.`,
@@ -1270,6 +1330,12 @@ export async function recordRecurringPayment(
         throw new InputValidationError('Restore the schedule account before recording payment.');
       if (!category)
         throw new InputValidationError('Restore the schedule category before recording payment.');
+      if (transactionDate < schedule.startDate) {
+        throw new InputValidationError('Payment date cannot be before the schedule start date.');
+      }
+      if (schedule.lastPaidDate && transactionDate < schedule.lastPaidDate) {
+        throw new InputValidationError('Recurring payments must be recorded in date order.');
+      }
 
       const nextDueDate = nextOccurrenceDate(
         schedule.nextDueDate,

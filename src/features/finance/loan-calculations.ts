@@ -36,7 +36,9 @@ export function calculateEstimatedMonthlyPaymentMinorUnits(
   ) {
     throw new RangeError('Loan principal, rate, and term must be valid positive values.');
   }
-  if (annualRateBasisPoints === 0) return Math.round(principalMinorUnits / termMonths);
+  if (annualRateBasisPoints === 0) {
+    return Math.max(1, Math.round(principalMinorUnits / termMonths));
+  }
 
   const monthlyRate = annualRateBasisPoints / 120_000;
   const payment = Math.round(

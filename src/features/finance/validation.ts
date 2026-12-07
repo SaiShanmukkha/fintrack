@@ -232,6 +232,11 @@ export function parseLoanInput(input: unknown): CreateLoanInput {
 
   const originationDate = parseCalendarDate(value.originationDate, 'origination date');
   const firstPaymentDate = parseCalendarDate(value.firstPaymentDate, 'first payment date');
+  const now = new Date();
+  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (originationDate > todayUtc) {
+    throw new InputValidationError('Origination date cannot be in the future.');
+  }
   if (firstPaymentDate < originationDate) {
     throw new InputValidationError('First payment date must be on or after the origination date.');
   }

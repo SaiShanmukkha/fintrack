@@ -1,9 +1,13 @@
 import { getFinancePrincipal, requireFinanceAdmin } from '@/features/finance/authorization';
-import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
+import {
+  assertSameOrigin,
+  errorResponse,
+  jsonResponse,
+  readObjectJson,
+} from '@/features/finance/http';
 import { createTransaction, listTransactions } from '@/features/finance/repository';
 import {
   InputValidationError,
-  parseObjectJson,
   parseTransactionFilters,
   parseTransactionInput,
 } from '@/features/finance/validation';
@@ -33,7 +37,7 @@ export async function POST(request: Request) {
     ) {
       throw new InputValidationError('A valid idempotency key is required for this request.');
     }
-    const input = parseTransactionInput(parseObjectJson(await request.text()));
+    const input = parseTransactionInput(await readObjectJson(request));
     const transaction = await createTransaction(principal.subject, input, idempotencyKey);
     return jsonResponse({ transaction }, 201);
   } catch (error) {
