@@ -1,4 +1,4 @@
-import { requireFinanceAdmin } from '@/features/finance/authorization';
+import { getFinancePrincipal, requireFinanceAdmin } from '@/features/finance/authorization';
 import {
   assertSameOrigin,
   errorResponse,
@@ -10,7 +10,7 @@ import { InputValidationError, parseRecurringScheduleInput } from '@/features/fi
 
 export async function GET() {
   try {
-    const principal = await requireFinanceAdmin();
+    const principal = await getFinancePrincipal();
     const schedules = await listRecurringSchedules(principal.subject);
     return jsonResponse({ schedules });
   } catch (error) {

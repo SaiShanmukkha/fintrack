@@ -9,7 +9,7 @@ if (!uri) throw new Error('Set MONGODB_URI before running finance migration inte
 const client = new MongoClient(uri, { serverSelectionTimeoutMS: 15_000 });
 const databaseName = `fintrack_migration_${randomUUID().replaceAll('-', '')}`;
 
-describe('finance migration 0007 against MongoDB', () => {
+describe('finance migrations against MongoDB', () => {
   afterAll(async () => {
     await client.db(databaseName).dropDatabase();
     await client.close();
@@ -62,6 +62,24 @@ describe('finance migration 0007 against MongoDB', () => {
       recurringDueDate: null,
       schemaVersion: 1,
     });
+    await db.collection('categories').insertMany([
+      {
+        _id: new ObjectId(),
+        ownerId: 'legacy-owner',
+        name: 'Salary',
+        normalizedName: 'salary',
+        type: 'income',
+        isDefault: true,
+      },
+      {
+        _id: new ObjectId(),
+        ownerId: 'legacy-owner',
+        name: 'Rent',
+        normalizedName: 'rent',
+        type: 'expense',
+        isDefault: true,
+      },
+    ]);
 
     await applyFinanceMigrations(db);
     await applyFinanceMigrations(db);
@@ -71,7 +89,16 @@ describe('finance migration 0007 against MongoDB', () => {
       principalMinorUnits: 0,
       interestMinorUnits: 0,
     });
-    expect(await migrationLedger.countDocuments()).toBe(7);
+    expect(await migrationLedger.countDocuments()).toBe(8);
+    expect(
+      await db
+        .collection('categories')
+        .find({ ownerId: 'legacy-owner' })
+        .project({ defaultKey: 1, _id: 0 })
+        .toArray(),
+    ).toEqual(
+      expect.arrayContaining([{ defaultKey: 'income:salary' }, { defaultKey: 'expense:housing' }]),
+    );
     expect(await db.collection('loans').listIndexes().toArray()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'loans_owner_status_updated' }),

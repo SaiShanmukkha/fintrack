@@ -18,6 +18,7 @@ export default function LoansPage() {
           <Link className="current" href="/loans" aria-current="page">
             Loans
           </Link>
+          <Link href="/reports">Reports</Link>
         </nav>
         <span className="local-workspace-label">
           <i /> Local workspace
@@ -34,6 +35,7 @@ export default function LoansPage() {
         <Link className="current" href="/loans" aria-current="page">
           Loans
         </Link>
+        <Link href="/reports">Reports</Link>
       </nav>
     </div>
   );

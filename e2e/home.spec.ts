@@ -268,3 +268,15 @@ test('loan payments split interest from principal and update the cash account', 
   const accountCard = page.locator('.account-card').filter({ hasText: accountName });
   await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$880.00');
 });
+
+test('reports show real ledger analytics and allow period selection', async ({ page }) => {
+  await page.goto('/reports');
+  await expect(page.getByRole('heading', { name: 'Reports & analytics' })).toBeVisible();
+  await expect(page.getByText('Preparing your report')).toBeHidden();
+  await expect(page.getByRole('heading', { name: /USD/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Monthly cash flow' }).first()).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Reporting period' }).selectOption('last-3-months');
+  await expect(page.getByText(/\d{4}/).first()).toBeVisible();
+  await expect(page.getByText(/Each currency is reported separately/)).toBeVisible();
+});

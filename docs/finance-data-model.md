@@ -37,6 +37,9 @@ currencies.
   stock compensation, housing, internet, shared household supplies, utilities, health insurance,
   retirement contributions, transportation, and recurring subscriptions. Defaults can be
   renamed or archived, but are never hard-deleted.
+- Migration `0008-default-category-identifiers` assigns stable `defaultKey` values to seeded
+  categories. Renaming a default preserves its identity, so later category seeding will not
+  recreate its original label.
 - `archived`, `createdAt`, and `updatedAt` support reversible retirement while preserving future
   transaction references.
 - A category can be renamed or restyled after use, but its income/expense type is immutable once a
@@ -106,6 +109,17 @@ currencies.
 - Payment dates must be on or after origination, cannot be in the future, and must be recorded in
   chronological order. Idempotency keys protect retries and the loan balance update is atomic.
 
+## Reports and analytics
+
+- Reports are read-only server-side aggregations over owner-scoped ledger entries for this month,
+  the trailing three months, the trailing twelve months, or year to date.
+- Results are grouped by currency. Transfers are excluded from income and outflows; refunds reduce
+  spending and increase cash flow; loan repayments are shown as a separate full cash outflow with
+  principal and interest breakdowns. Active account balances are grouped by currency without
+  exchange-rate conversion.
+- Monthly cash flow, spending by category net of refunds, and income by category are derived from
+  posted transactions. No analytics collection or denormalized reporting cache is used.
+
 ## Migration and compatibility policy
 
 Migrations `0001-accounts-and-categories` and `0002-transaction-ledger` create MongoDB document
@@ -125,4 +139,5 @@ separate ledger events rather than mutating an account's opening balance after a
 - Accounts support archive/restore. Their current balance is derived from the opening balance and
   transactions; opening balances are not edited after account creation.
 - Transactions, refunds, recurring occurrences, and loan payments are append-only. Correction and
-  void history, payroll statement components, reports, and export are follow-on features.
+  void history, payroll statement components, and export remain follow-on features. Reports use
+  posted ledger activity only and do not convert between currencies.
