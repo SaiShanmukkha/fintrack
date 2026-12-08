@@ -18,15 +18,18 @@ describe('development Keycloak realm', () => {
     ]);
   });
 
-  it('uses a public PKCE browser client and an API audience', () => {
+  it('uses a confidential server-side PKCE client and an API audience', () => {
     const web = realm.clients.find(({ clientId }) => clientId === 'fintrack-web');
     const api = realm.clients.find(({ clientId }) => clientId === 'fintrack-api');
     const audienceScope = realm.clientScopes.find(({ name }) => name === 'fintrack-api-audience');
 
     expect(web).toMatchObject({
-      publicClient: true,
+      publicClient: false,
+      clientAuthenticatorType: 'client-secret',
+      secret: '${FINTRACK_WEB_CLIENT_SECRET}',
       standardFlowEnabled: true,
       directAccessGrantsEnabled: false,
+      redirectUris: ['http://localhost:3000/api/auth/callback/keycloak'],
       attributes: { 'pkce.code.challenge.method': 'S256' },
     });
     expect(api).toMatchObject({ bearerOnly: true, standardFlowEnabled: false });
