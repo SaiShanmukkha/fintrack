@@ -4,6 +4,14 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.5.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.4.0...fintrack-v0.5.0) (2026-12-08)
+
+
+### Features
+
+* add identity admin and polished finance experience ([#17](https://github.com/SaiShanmukkha/fintrack/issues/17)) ([9b9d545](https://github.com/SaiShanmukkha/fintrack/commit/9b9d545724409e709ed6177a443b85bd6f5cdc3d))
+* **auth:** add Keycloak login and role enforcement ([#15](https://github.com/SaiShanmukkha/fintrack/issues/15)) ([19433a2](https://github.com/SaiShanmukkha/fintrack/commit/19433a2b42ec795653fa036777e43792715d568e))
+
 ## [0.4.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.3.1...fintrack-v0.4.0) (2026-12-07)
 
 
