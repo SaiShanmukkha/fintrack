@@ -54,7 +54,7 @@ async function RequestSession({ children }: { children: ReactNode }) {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full flex flex-col">
         <Script id="fintrack-theme-init" strategy="beforeInteractive">
           {`try{var t=localStorage.getItem('fintrack-theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t}else if(window.matchMedia('(prefers-color-scheme: dark)').matches){document.documentElement.dataset.theme='dark'}}catch{}`}
