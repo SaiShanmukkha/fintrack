@@ -56,6 +56,9 @@ Keycloak owns authentication, user lifecycle, and global role assignment. Start 
 `fintrack-admin` and `fintrack-viewer` roles and seed local users from a version-controlled realm
 import. The application still owns authorization policy and enforcement.
 
+The initial Auth.js OIDC integration, local sign-in flow, and server-enforced global admin/viewer
+capabilities are implemented. Account-scoped sharing and membership management remain future work.
+
 - Map global roles to application capabilities in one server-side authorization policy. Admin can
   manage authorized financial data; viewer is read-only.
 - Enforce account ownership and membership in the application data layer. A global Keycloak role

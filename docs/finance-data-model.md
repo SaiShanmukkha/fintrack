@@ -6,11 +6,11 @@ not silently rewrite financial documents.
 
 ## Identity boundary
 
-Every record stores `ownerId`, which will be the verified Keycloak subject (`sub`) once the app
-authentication adapter is connected. During local development only, the API uses the fixed
-`local-development-user` principal with the `fintrack-admin` role. Finance API access fails closed
-outside development until verified Keycloak claims are wired in. Never change this guard into a
-client-supplied owner ID.
+Every record stores `ownerId`, the verified Keycloak subject (`sub`) from the server-side Auth.js
+session. Keycloak owns identity and global role assignment; the server maps `fintrack-admin` and
+`fintrack-viewer` to application capabilities. Finance API access fails closed if authentication is
+not configured, and client-supplied owner IDs are never trusted. Account-scoped sharing is not yet
+implemented; global roles currently apply only to the authenticated owner's records.
 
 ## Accounts (`schemaVersion: 1`)
 
@@ -134,8 +134,8 @@ separate ledger events rather than mutating an account's opening balance after a
 
 ## Current limitations
 
-- The local development identity is for a single developer only. Keycloak-backed authentication and
-  viewer-role enforcement must be completed before production finance data is enabled.
+- Keycloak-backed sign-in and global admin/viewer enforcement are implemented. Account-scoped
+  sharing and membership grants are not implemented yet.
 - Accounts support archive/restore. Their current balance is derived from the opening balance and
   transactions; opening balances are not edited after account creation.
 - Transactions, refunds, recurring occurrences, and loan payments are append-only. Correction and
