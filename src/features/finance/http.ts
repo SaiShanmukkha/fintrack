@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { logger } from '@/lib/logger';
-import { AuthenticationNotConfiguredError, ForbiddenError } from './authorization';
+import {
+  AuthenticationNotConfiguredError,
+  AuthenticationRequiredError,
+  ForbiddenError,
+} from './authorization';
 import { InputValidationError, parseObjectJson } from './validation';
 
 const maximumRequestBodyBytes = 10_000;
@@ -77,6 +81,9 @@ export function assertSameOrigin(request: Request): void {
 export function errorResponse(error: unknown, event: string): Response {
   if (error instanceof InputValidationError) return jsonResponse({ error: error.message }, 400);
   if (error instanceof ForbiddenError) return jsonResponse({ error: error.message }, 403);
+  if (error instanceof AuthenticationRequiredError) {
+    return jsonResponse({ error: error.message }, 401);
+  }
   if (error instanceof AuthenticationNotConfiguredError) {
     return jsonResponse({ error: error.message }, 503);
   }

@@ -1474,19 +1474,58 @@ input:focus-visible {
   font-weight: 650;
 }
 
-.local-workspace-label {
+.auth-controls {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
-  gap: 7px;
-  color: #87948c;
-  font-size: 10px;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-left: auto;
 }
 
-.local-workspace-label i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #dca56d;
+.auth-status {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+.auth-status strong {
+  max-width: 170px;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-status small {
+  color: #26704f;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.auth-button {
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  padding: 0 12px;
+  color: #176a4c;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.auth-button:hover {
+  border-color: #bddacb;
+  background: #f5faf7;
 }
 
 .management-main {
@@ -2541,8 +2580,7 @@ input:focus-visible {
     padding: 0 16px;
   }
 
-  .management-route-header > nav,
-  .local-workspace-label {
+  .management-route-header > nav {
     display: none;
   }
 
@@ -2835,8 +2873,17 @@ input:focus-visible {
   .search-field input,
   .search-field kbd,
   .topbar-divider,
-  .topbar-avatar {
+  .auth-status strong {
     display: none;
+  }
+
+  .auth-controls {
+    gap: 7px;
+  }
+
+  .auth-button {
+    min-height: 32px;
+    padding: 0 9px;
   }
 
   .dashboard-main {
@@ -3065,7 +3112,6 @@ input:focus-visible {
 .section-title-row p,
 .count-pill,
 .filter-button,
-.local-workspace-label,
 .management-route-header > nav a,
 .recurring-card-main p,
 .recurring-card-main small,

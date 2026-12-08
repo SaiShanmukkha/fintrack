@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { useCanManageFinance } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
 import type { AccountRecord, LoanInterestMethod, LoanRecord, TransactionRecord } from './types';
 
@@ -54,6 +55,7 @@ function nextMonthDate(value: string): string {
 type RequestKey = { fingerprint: string; key: string };
 
 export function LoanManagement() {
+  const canManage = useCanManageFinance();
   const [loans, setLoans] = useState<LoanRecord[]>([]);
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [payments, setPayments] = useState<Record<string, TransactionRecord[]>>({});
@@ -214,17 +216,19 @@ export function LoanManagement() {
             Track what you owe and see every payment split between principal and interest.
           </p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => {
-            setShowLoanForm((open) => !open);
-            setError('');
-          }}
-        >
-          <DashboardIcon name="plus" size={18} />
-          {showLoanForm ? 'Close form' : 'Add a loan'}
-        </button>
+        {canManage && (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              setShowLoanForm((open) => !open);
+              setError('');
+            }}
+          >
+            <DashboardIcon name="plus" size={18} />
+            {showLoanForm ? 'Close form' : 'Add a loan'}
+          </button>
+        )}
       </div>
 
       <div className="management-note">
@@ -243,7 +247,7 @@ export function LoanManagement() {
         </p>
       )}
 
-      {showLoanForm && (
+      {canManage && showLoanForm && (
         <section className="management-form panel" aria-labelledby="loan-form-title">
           <div className="panel-heading">
             <div>
@@ -511,7 +515,7 @@ export function LoanManagement() {
                   )}
 
                   <div className="loan-card-actions">
-                    {loan.status === 'active' && (
+                    {canManage && loan.status === 'active' && (
                       <button
                         className="primary-button"
                         type="button"
@@ -534,7 +538,7 @@ export function LoanManagement() {
                     </button>
                   </div>
 
-                  {paymentLoanId === loan.id && loan.status === 'active' && (
+                  {canManage && paymentLoanId === loan.id && loan.status === 'active' && (
                     <form className="loan-payment-form" onSubmit={recordPayment}>
                       <h4>Record a payment</h4>
                       <div className="form-grid">

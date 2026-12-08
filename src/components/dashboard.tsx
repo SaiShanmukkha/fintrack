@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AuthControls } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
 import { DashboardIcon } from './dashboard-icon';
 
@@ -143,7 +144,7 @@ export function Dashboard() {
         <div className="workspace-switcher">
           <span className="workspace-avatar">S</span>
           <span className="workspace-copy">
-            <strong>Sarah&apos;s space</strong>
+            <strong>Your workspace</strong>
             <small>Personal workspace</small>
           </span>
           <DashboardIcon name="chevron-down" size={16} />
@@ -183,18 +184,6 @@ export function Dashboard() {
             </span>
             <small>Getting started - 1 of 5</small>
           </div>
-          <button
-            className="profile-button"
-            type="button"
-            onClick={() => setNotice('Profile settings will be available in a later step.')}
-          >
-            <span className="profile-avatar">SC</span>
-            <span className="profile-copy">
-              <strong>Sarah Chen</strong>
-              <small>Personal account</small>
-            </span>
-            <DashboardIcon name="more" size={18} />
-          </button>
         </div>
       </aside>
 
@@ -222,14 +211,7 @@ export function Dashboard() {
             <DashboardIcon name="bell" size={19} />
             <i />
           </button>
-          <button
-            className="topbar-avatar"
-            type="button"
-            aria-label="Open Sarah Chen profile"
-            onClick={() => setNotice('Profile settings will be available in a later step.')}
-          >
-            SC
-          </button>
+          <AuthControls />
         </header>
 
         <main className="dashboard-main" id="overview">
@@ -243,7 +225,7 @@ export function Dashboard() {
             <div>
               <p className="eyebrow">MONTHLY OVERVIEW</p>
               <h1>
-                Good morning, Sarah{' '}
+                Your monthly overview{' '}
                 <span className="wave" aria-hidden="true">
                   <DashboardIcon name="sparkle" size={16} />
                 </span>

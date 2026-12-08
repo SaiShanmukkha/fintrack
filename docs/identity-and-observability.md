@@ -6,25 +6,28 @@ Use Keycloak for authentication and identity administration. Keycloak stores use
 sessions, OAuth clients, and the user's global FinTrack role. The local realm import seeds the
 development users and roles.
 
-Use the FinTrack server for authorization policy and access checks. It verifies Keycloak tokens,
-maps role claims to application capabilities, and checks the target account on every request. Hiding
-a button in the UI is only a usability choice; the server must reject the same operation when the
-caller lacks permission.
+Use the FinTrack server for authorization policy and access checks. Auth.js performs the OIDC
+Authorization Code flow, validates the provider response, and keeps an encrypted, HTTP-only session
+cookie. Keycloak tokens stay on the server. The server maps verified realm role claims to
+application capabilities and checks ownership on every request. Hiding a button in the UI is only a
+usability choice; the server rejects the operation when the caller lacks permission.
 
 ```mermaid
 flowchart LR
-  Browser -->|Authorization Code + PKCE| Keycloak
-  Keycloak -->|Signed access token| Browser
-  Browser -->|Bearer token| App[FinTrack server]
-  App -->|Verify issuer, audience, signature, expiry| Token[Identity and role claims]
-  App -->|Role policy + account membership| MongoDB
+  Browser -->|Sign in| App[FinTrack server / Auth.js]
+  App -->|Authorization Code + PKCE| Keycloak
+  Keycloak -->|OIDC response| App
+  App -->|Encrypted HTTP-only session cookie| Browser
+  App -->|Role policy + owner scope| MongoDB
 ```
 
 The development realm defines `fintrack-admin` and `fintrack-viewer` as realm roles. They appear in
-the `realm_access.roles` token claim. The browser client uses Authorization Code with PKCE and has
-Direct Access Grants disabled. Its audience scope adds `fintrack-api` to the access token audience.
-When application sign-in is implemented, the server must validate the issuer, signature through
-Keycloak JWKS, audience, expiry, and expected token algorithm before using any role claim.
+the `realm_access.roles` claim. The confidential web client uses Authorization Code with PKCE and
+has Direct Access Grants disabled. Its audience scope adds `fintrack-api` to the access token
+audience for future service integrations. Configure `AUTH_SECRET` with a unique production secret,
+set `AUTH_KEYCLOAK_ID`, `AUTH_KEYCLOAK_SECRET`, and `AUTH_KEYCLOAK_ISSUER`, and set
+`AUTH_TRUST_HOST=true` only behind a correctly configured trusted reverse proxy. The UI session
+contains the subject and recognized roles, but no Keycloak access or refresh token.
 
 | Role              | Application capability                                                                 |
 | ----------------- | -------------------------------------------------------------------------------------- |
@@ -38,7 +41,7 @@ account. Store account membership and account-scoped roles in MongoDB, keyed by 
 account-level grants out of long-lived tokens so changes take effect without waiting for token expiry.
 
 The Keycloak `local-admin` bootstrap account manages the identity provider in the `master` realm. It
-is separate from FinTrack's `dev-admin` user and must never be used as the application's bearer token.
+is separate from FinTrack's `dev-admin` user and must never be used as an application login.
 For production, manage users and global role assignments through Keycloak. If FinTrack later offers
 an in-app user administration screen, have its server call the Keycloak Admin API with a dedicated,
 least-privilege service account; never expose an admin credential to the browser.

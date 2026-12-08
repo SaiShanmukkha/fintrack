@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MONGODB_URI: mongodb://127.0.0.1:27017/fintrack?directConnection=true
+      AUTH_SECRET: fintrack-ci-only-secret-for-build-and-checks
+      AUTH_KEYCLOAK_ID: fintrack-web
+      AUTH_KEYCLOAK_SECRET: fintrack-ci-only-client-secret
+      AUTH_KEYCLOAK_ISSUER: http://localhost:8080/realms/fintrack
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Start MongoDB replica set
@@ -43,6 +47,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MONGODB_URI: mongodb://127.0.0.1:27017/fintrack?directConnection=true
+      AUTH_SECRET: fintrack-ci-only-secret-for-build-and-checks
+      AUTH_KEYCLOAK_ID: fintrack-web
+      AUTH_KEYCLOAK_SECRET: fintrack-ci-only-client-secret
+      AUTH_KEYCLOAK_ISSUER: http://localhost:8080/realms/fintrack
       FINTRACK_E2E_RUN_ID: ${{ github.run_id }}:${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

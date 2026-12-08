@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AuthControls } from '@/components/auth-controls';
 import { LoanManagement } from '@/features/finance/loan-management';
 
 export default function LoansPage() {
@@ -20,9 +21,7 @@ export default function LoansPage() {
           </Link>
           <Link href="/reports">Reports</Link>
         </nav>
-        <span className="local-workspace-label">
-          <i /> Local workspace
-        </span>
+        <AuthControls />
       </header>
       <main className="management-main">
         <LoanManagement />

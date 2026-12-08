@@ -59,6 +59,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-change-this-local-password}
       FINTRACK_ADMIN_PASSWORD: ${FINTRACK_ADMIN_PASSWORD:-dev-admin-change-me}
       FINTRACK_VIEWER_PASSWORD: ${FINTRACK_VIEWER_PASSWORD:-dev-viewer-change-me}
+      FINTRACK_WEB_CLIENT_SECRET: ${FINTRACK_WEB_CLIENT_SECRET:-fintrack-local-web-client-secret}
     ports:
       - '127.0.0.1:8080:8080'
     volumes:
