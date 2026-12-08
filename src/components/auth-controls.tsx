@@ -2,6 +2,7 @@
 
 import { signIn, signOut, useSession } from 'next-auth/react';
 import { usePathname } from 'next/navigation';
+import { useAuthConfigured } from './auth-session-provider';
 
 export function useCanManageFinance(): boolean {
   const { data: session, status } = useSession();
@@ -11,6 +12,15 @@ export function useCanManageFinance(): boolean {
 export function AuthControls() {
   const { data: session, status } = useSession();
   const pathname = usePathname();
+  const authConfigured = useAuthConfigured();
+
+  if (!authConfigured) {
+    return (
+      <span className="auth-status" role="status">
+        Sign-in is not configured
+      </span>
+    );
+  }
 
   if (status === 'loading') return <span className="auth-status">Checking sign-in…</span>;
 
