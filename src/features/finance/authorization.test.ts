@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const authMock = vi.hoisted(() => vi.fn());
+const isIdentitySessionRevokedMock = vi.hoisted(() => vi.fn());
 vi.mock('@/auth', () => ({ auth: authMock }));
+vi.mock('@/features/identity/session-revocation', () => ({
+  isIdentitySessionRevoked: isIdentitySessionRevokedMock,
+}));
 
 import {
   AuthenticationNotConfiguredError,
@@ -22,6 +26,7 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   for (const [key, value] of Object.entries(configuration)) vi.stubEnv(key, value);
   authMock.mockReset();
+  isIdentitySessionRevokedMock.mockReset().mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -31,7 +36,7 @@ afterEach(() => {
 describe('finance authorization', () => {
   it('maps the verified Keycloak subject and admin role to a finance principal', async () => {
     authMock.mockResolvedValue({
-      user: { id: 'keycloak-admin-subject', roles: ['fintrack-admin'] },
+      user: { id: 'keycloak-admin-subject', roles: ['fintrack-admin'], sessionIssuedAt: 1_000 },
     });
 
     await expect(getFinancePrincipal()).resolves.toEqual({
@@ -42,7 +47,7 @@ describe('finance authorization', () => {
 
   it('allows authenticated viewers to read their finance data', async () => {
     authMock.mockResolvedValue({
-      user: { id: 'keycloak-viewer-subject', roles: ['fintrack-viewer'] },
+      user: { id: 'keycloak-viewer-subject', roles: ['fintrack-viewer'], sessionIssuedAt: 1_000 },
     });
 
     await expect(getFinancePrincipal()).resolves.toEqual({
@@ -58,14 +63,16 @@ describe('finance authorization', () => {
   });
 
   it('rejects sessions with no recognized application role', async () => {
-    authMock.mockResolvedValue({ user: { id: 'unassigned-subject', roles: ['realm-user'] } });
+    authMock.mockResolvedValue({
+      user: { id: 'unassigned-subject', roles: ['realm-user'], sessionIssuedAt: 1_000 },
+    });
 
     await expect(getFinancePrincipal()).rejects.toBeInstanceOf(ForbiddenError);
   });
 
   it('prevents viewers from making finance changes', async () => {
     authMock.mockResolvedValue({
-      user: { id: 'keycloak-viewer-subject', roles: ['fintrack-viewer'] },
+      user: { id: 'keycloak-viewer-subject', roles: ['fintrack-viewer'], sessionIssuedAt: 1_000 },
     });
 
     await expect(requireFinanceAdmin()).rejects.toBeInstanceOf(ForbiddenError);
@@ -90,5 +97,15 @@ describe('finance authorization', () => {
       roles: ['fintrack-admin'],
     });
     expect(authMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an application session revoked by user administration', async () => {
+    authMock.mockResolvedValue({
+      user: { id: 'revoked-subject', roles: ['fintrack-admin'], sessionIssuedAt: 1_000 },
+    });
+    isIdentitySessionRevokedMock.mockResolvedValue(true);
+
+    await expect(getFinancePrincipal()).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    expect(isIdentitySessionRevokedMock).toHaveBeenCalledWith('revoked-subject', 1_000);
   });
 });

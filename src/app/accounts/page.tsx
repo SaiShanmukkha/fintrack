@@ -1,42 +1,17 @@
-import Link from 'next/link';
-import { AuthControls } from '@/components/auth-controls';
+import type { Metadata } from 'next';
+import { FinanceShell } from '@/components/finance-shell';
 import { AccountManagement } from '@/features/finance/account-management';
+import { requireFinancePageAccess } from '@/features/finance/page-access';
 
-export default function AccountsPage() {
+export const metadata: Metadata = {
+  title: 'Accounts | FinTrack',
+  robots: { index: false, follow: false },
+};
+export default async function AccountsPage() {
+  await requireFinancePageAccess();
   return (
-    <div className="management-route">
-      <header className="management-route-header">
-        <Link className="management-brand" href="/">
-          <span className="brand-mark">F</span>
-          <strong>fintrack</strong>
-        </Link>
-        <nav aria-label="Finance sections">
-          <Link href="/">Overview</Link>
-          <Link className="current" href="/accounts" aria-current="page">
-            Accounts
-          </Link>
-          <Link href="/categories">Categories</Link>
-          <Link href="/transactions">Transactions</Link>
-          <Link href="/recurring">Recurring</Link>
-          <Link href="/loans">Loans</Link>
-          <Link href="/reports">Reports</Link>
-        </nav>
-        <AuthControls />
-      </header>
-      <main className="management-main">
-        <AccountManagement />
-      </main>
-      <nav className="management-mobile-nav" aria-label="Mobile finance sections">
-        <Link href="/">Overview</Link>
-        <Link className="current" href="/accounts" aria-current="page">
-          Accounts
-        </Link>
-        <Link href="/categories">Categories</Link>
-        <Link href="/transactions">Transactions</Link>
-        <Link href="/recurring">Recurring</Link>
-        <Link href="/loans">Loans</Link>
-        <Link href="/reports">Reports</Link>
-      </nav>
-    </div>
+    <FinanceShell>
+      <AccountManagement />
+    </FinanceShell>
   );
 }

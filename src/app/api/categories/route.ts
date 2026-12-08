@@ -9,9 +9,9 @@ import { createCategory, listCategories } from '@/features/finance/repository';
 import { parseCategoryInput } from '@/features/finance/validation';
 
 export async function GET(request: Request) {
+  const includeArchived = new URL(request.url).searchParams.get('includeArchived') === 'true';
   try {
     const principal = await getFinancePrincipal();
-    const includeArchived = new URL(request.url).searchParams.get('includeArchived') === 'true';
     return jsonResponse({ categories: await listCategories(principal.subject, includeArchived) });
   } catch (error) {
     return errorResponse(error, 'categories.list');

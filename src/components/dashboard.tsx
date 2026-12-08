@@ -1,30 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { AuthControls } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
 import { DashboardIcon } from './dashboard-icon';
-
-const navItems = [
-  { label: 'Overview', icon: 'grid', href: '/' },
-  { label: 'Accounts', icon: 'wallet', href: '/accounts' },
-  { label: 'Categories', icon: 'receipt', href: '/categories' },
-  { label: 'Transactions', icon: 'activity', href: '/transactions' },
-  { label: 'Recurring', icon: 'calendar', href: '/recurring' },
-  { label: 'Loans', icon: 'credit-card', href: '/loans' },
-  { label: 'Reports', icon: 'chart', href: '/reports' },
-] as const;
-const mobileNavItems = [
-  navItems[0],
-  navItems[1],
-  navItems[2],
-  navItems[3],
-  navItems[4],
-  navItems[5],
-  navItems[6],
-] as const;
+import { FinanceShell } from './finance-shell';
 
 const transactions = [
   {
@@ -113,107 +93,14 @@ function money(minorUnits: number) {
   return formatMoney(minorUnits, 'USD');
 }
 
-function NavIcon({ item }: { item: (typeof navItems)[number] }) {
-  return <DashboardIcon name={item.icon} />;
-}
-
 export function Dashboard() {
-  const pathname = usePathname();
-  const rootRef = useRef<HTMLDivElement>(null);
   const [showBalances, setShowBalances] = useState(true);
   const [notice, setNotice] = useState('');
   const displayMoney = (value: number) => (showBalances ? money(value) : 'Hidden');
 
-  useEffect(() => {
-    rootRef.current?.setAttribute('data-hydrated', 'true');
-  }, []);
-
   return (
-    <div className="app-shell" data-hydrated="false" ref={rootRef}>
-      <aside className="sidebar" aria-label="Main navigation">
-        <Link className="brand" href="/" aria-label="FinTrack home">
-          <span className="brand-mark">
-            <DashboardIcon name="activity" size={20} />
-          </span>
-          <span className="brand-copy">
-            <strong>fintrack</strong>
-            <small>PERSONAL FINANCE</small>
-          </span>
-        </Link>
-
-        <div className="workspace-switcher">
-          <span className="workspace-avatar">S</span>
-          <span className="workspace-copy">
-            <strong>Your workspace</strong>
-            <small>Personal workspace</small>
-          </span>
-          <DashboardIcon name="chevron-down" size={16} />
-        </div>
-
-        <nav className="primary-nav" aria-label="Finance sections">
-          <p className="nav-caption">WORKSPACE</p>
-          {navItems.map((item) => (
-            <Link
-              className={`nav-item ${pathname === item.href ? 'is-active' : ''}`}
-              href={item.href}
-              aria-label={item.label}
-              aria-current={pathname === item.href ? 'page' : undefined}
-              key={item.label}
-            >
-              <NavIcon item={item} />
-              <span>{item.label}</span>
-            </Link>
-          ))}
-          <p className="nav-caption nav-caption-spaced">PREFERENCES</p>
-          <span className="nav-item is-disabled" aria-disabled="true" title="Coming soon">
-            <DashboardIcon name="settings" />
-            <span>Settings</span>
-            <small className="nav-soon">Soon</small>
-          </span>
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="help-card">
-            <span className="help-icon">
-              <DashboardIcon name="sparkle" size={17} />
-            </span>
-            <strong>A clearer money picture</strong>
-            <p>Your finances, thoughtfully in one place.</p>
-            <span className="help-progress">
-              <i />
-            </span>
-            <small>Getting started - 1 of 5</small>
-          </div>
-        </div>
-      </aside>
-
-      <div className="main-column">
-        <header className="topbar">
-          <div className="mobile-brand">
-            <span className="brand-mark">
-              <DashboardIcon name="activity" size={18} />
-            </span>
-            <strong>fintrack</strong>
-          </div>
-          <div className="topbar-spacer" />
-          <label className="search-field">
-            <DashboardIcon name="search" size={17} />
-            <input aria-label="Search" placeholder="Search anything..." />
-            <kbd>Ctrl K</kbd>
-          </label>
-          <span className="topbar-divider" />
-          <button
-            className="icon-button notification-button"
-            type="button"
-            aria-label="Notifications"
-            onClick={() => setNotice('You are all caught up.')}
-          >
-            <DashboardIcon name="bell" size={19} />
-            <i />
-          </button>
-          <AuthControls />
-        </header>
-
+    <FinanceShell>
+      <div className="dashboard-content">
         <main className="dashboard-main" id="overview">
           <div className="sample-banner">
             <span className="sample-dot" /> SAMPLE DASHBOARD{' '}
@@ -567,21 +454,6 @@ export function Dashboard() {
           </footer>
         </main>
       </div>
-
-      <nav className="mobile-nav" aria-label="Mobile finance navigation">
-        {mobileNavItems.map((item) => (
-          <Link
-            className={`mobile-nav-item ${pathname === item.href ? 'is-active' : ''}`}
-            href={item.href}
-            aria-current={pathname === item.href ? 'page' : undefined}
-            key={item.label}
-          >
-            <NavIcon item={item} />
-            <span>{item.label}</span>
-          </Link>
-        ))}
-      </nav>
-
       {notice && (
         <div className="toast" role="status">
           <span className="toast-icon">
@@ -593,7 +465,7 @@ export function Dashboard() {
           </button>
         </div>
       )}
-    </div>
+    </FinanceShell>
   );
 }
 

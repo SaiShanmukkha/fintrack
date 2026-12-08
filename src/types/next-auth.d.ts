@@ -6,6 +6,8 @@ declare module 'next-auth' {
     user: {
       id: string;
       roles: FinanceRole[];
+      identityAdmin: boolean;
+      sessionIssuedAt?: number;
     } & DefaultSession['user'];
   }
 }
@@ -13,5 +15,8 @@ declare module 'next-auth' {
 declare module 'next-auth/jwt' {
   interface JWT {
     roles?: FinanceRole[];
+    identityAdmin?: boolean;
+    authArea?: 'finance' | 'identity-admin';
+    sessionIssuedAt?: number;
   }
 }

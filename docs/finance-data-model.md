@@ -136,6 +136,9 @@ separate ledger events rather than mutating an account's opening balance after a
 
 - Keycloak-backed sign-in and global admin/viewer enforcement are implemented. Account-scoped
   sharing and membership grants are not implemented yet.
+- Records created under the former `local-development-user` identity are not reassigned
+  automatically. A deliberate migration is required before those records can be read by a Keycloak
+  user; never claim legacy records for the first account that signs in.
 - Accounts support archive/restore. Their current balance is derived from the opening balance and
   transactions; opening balances are not edited after account creation.
 - Transactions, refunds, recurring occurrences, and loan payments are append-only. Correction and

@@ -8,12 +8,14 @@ async function waitForCategoriesToLoad(page: Page) {
   await expect(page.getByText('Loading your categories')).toBeHidden();
 }
 
+async function waitForDashboardToLoad(page: Page) {
+  await expect(page.getByRole('heading', { name: /your monthly overview/i })).toBeVisible();
+}
+
 test('home page renders and remains usable on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await expect(page.locator('.app-shell')).toHaveAttribute('data-hydrated', 'true');
-
-  await expect(page.getByRole('heading', { name: /your monthly overview/i })).toBeVisible();
+  await waitForDashboardToLoad(page);
   await expect(page.getByRole('navigation', { name: 'Mobile finance navigation' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
   await expect(page.getByText('SAMPLE DASHBOARD')).toBeVisible();
@@ -24,7 +26,7 @@ test('balance visibility can be toggled without changing the dashboard layout', 
   page,
 }) => {
   await page.goto('/');
-  await expect(page.locator('.app-shell')).toHaveAttribute('data-hydrated', 'true');
+  await waitForDashboardToLoad(page);
 
   const balance = page.locator('.balance-amount');
   await expect(balance).toContainText('$18,420.50');

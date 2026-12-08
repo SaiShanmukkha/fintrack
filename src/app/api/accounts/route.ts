@@ -9,9 +9,9 @@ import { createAccount, listAccounts } from '@/features/finance/repository';
 import { parseAccountInput, parseMoneyInput } from '@/features/finance/validation';
 
 export async function GET(request: Request) {
+  const includeArchived = new URL(request.url).searchParams.get('includeArchived') === 'true';
   try {
     const principal = await getFinancePrincipal();
-    const includeArchived = new URL(request.url).searchParams.get('includeArchived') === 'true';
     return jsonResponse({ accounts: await listAccounts(principal.subject, includeArchived) });
   } catch (error) {
     return errorResponse(error, 'accounts.list');
