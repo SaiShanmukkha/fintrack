@@ -111,11 +111,15 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
+      - name: Scan container with Docker Scout
         if: steps.scout.outputs.enabled == 'true'
-        with:
-          command: cves
-          image: local://fintrack:ci
-          only-severities: critical,high
-          exit-code: true
-          write-comment: false
+        env:
+          DOCKER_SCOUT_HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKER_SCOUT_HUB_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: >-
+          docker run --rm
+          -e DOCKER_SCOUT_HUB_USER
+          -e DOCKER_SCOUT_HUB_PASSWORD
+          -v /var/run/docker.sock:/var/run/docker.sock
+          docker/scout-cli:1.30.0
+          cves --only-severity critical,high --exit-code local://fintrack:ci
