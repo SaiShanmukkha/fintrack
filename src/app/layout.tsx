@@ -49,7 +49,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="en" className="h-full antialiased">
       <body className="min-h-full flex flex-col">
-        <Suspense fallback={<AuthSessionProvider>{children}</AuthSessionProvider>}>
+        <Suspense fallback={null}>
           <RequestSession>{children}</RequestSession>
         </Suspense>
       </body>
