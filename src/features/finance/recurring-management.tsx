@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { useCanManageFinance } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
 import type {
   AccountRecord,
@@ -35,6 +36,7 @@ function prettyDate(value: string): string {
 }
 
 export function RecurringManagement() {
+  const canManage = useCanManageFinance();
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [schedules, setSchedules] = useState<RecurringScheduleRecord[]>([]);
@@ -205,17 +207,19 @@ export function RecurringManagement() {
             Keep regular bills and income on a schedule. Record each occurrence when it happens.
           </p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => {
-            setShowForm((open) => !open);
-            setError('');
-          }}
-        >
-          <DashboardIcon name="plus" size={18} />
-          {showForm ? 'Close form' : 'Add a schedule'}
-        </button>
+        {canManage && (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              setShowForm((open) => !open);
+              setError('');
+            }}
+          >
+            <DashboardIcon name="plus" size={18} />
+            {showForm ? 'Close form' : 'Add a schedule'}
+          </button>
+        )}
       </div>
 
       <div className="management-note">
@@ -234,7 +238,7 @@ export function RecurringManagement() {
         </p>
       )}
 
-      {showForm && (
+      {canManage && showForm && (
         <section
           className="panel entry-panel recurring-entry-panel"
           aria-labelledby="recurring-form-title"
@@ -430,7 +434,7 @@ export function RecurringManagement() {
                     {formatMoney(schedule.amountMinorUnits, schedule.currency)}
                   </strong>
                   <div className="recurring-card-actions">
-                    {schedule.status === 'active' && due && (
+                    {canManage && schedule.status === 'active' && due && (
                       <button
                         className="primary-button recurring-record-button"
                         type="button"
@@ -440,14 +444,16 @@ export function RecurringManagement() {
                         {busy ? 'Recording…' : 'Record payment'}
                       </button>
                     )}
-                    <button
-                      className="filter-button"
-                      type="button"
-                      onClick={() => void updateStatus(schedule)}
-                      disabled={busy}
-                    >
-                      {busy ? 'Updating…' : schedule.status === 'active' ? 'Pause' : 'Resume'}
-                    </button>
+                    {canManage && (
+                      <button
+                        className="filter-button"
+                        type="button"
+                        onClick={() => void updateStatus(schedule)}
+                        disabled={busy}
+                      >
+                        {busy ? 'Updating…' : schedule.status === 'active' ? 'Pause' : 'Resume'}
+                      </button>
+                    )}
                   </div>
                 </article>
               );

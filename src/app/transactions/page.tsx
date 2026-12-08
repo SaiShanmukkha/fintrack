@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AuthControls } from '@/components/auth-controls';
 import { TransactionManagement } from '@/features/finance/transaction-management';
 
 export default function TransactionsPage() {
@@ -20,9 +21,7 @@ export default function TransactionsPage() {
           <Link href="/loans">Loans</Link>
           <Link href="/reports">Reports</Link>
         </nav>
-        <span className="local-workspace-label">
-          <i /> Local workspace
-        </span>
+        <AuthControls />
       </header>
       <main className="management-main">
         <TransactionManagement />

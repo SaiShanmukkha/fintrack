@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { formatMoney } from '@/lib/format-money';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { useCanManageFinance } from '@/components/auth-controls';
 import { accountTypes, type AccountRecord, type AccountType } from './types';
 
 const typeLabels: Record<AccountType, string> = {
@@ -15,6 +16,7 @@ const typeLabels: Record<AccountType, string> = {
 };
 
 export function AccountManagement() {
+  const canManage = useCanManageFinance();
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
@@ -96,22 +98,23 @@ export function AccountManagement() {
             Keep your cash, cards, and savings organized in one place.
           </p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => {
-            setShowForm((open) => !open);
-            setError('');
-          }}
-        >
-          <DashboardIcon name="plus" size={18} />
-          {showForm ? 'Close form' : 'Add account'}
-        </button>
+        {canManage && (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              setShowForm((open) => !open);
+              setError('');
+            }}
+          >
+            <DashboardIcon name="plus" size={18} />
+            {showForm ? 'Close form' : 'Add account'}
+          </button>
+        )}
       </div>
 
       <div className="management-note">
-        <span className="sample-dot" /> Development only until Keycloak sign-in is connected{' '}
-        <span>|</span> records are scoped to this workspace
+        <span className="sample-dot" /> Accounts and balances are private to your signed-in profile.
       </div>
 
       {error && (
@@ -125,7 +128,7 @@ export function AccountManagement() {
         </p>
       )}
 
-      {showForm && (
+      {canManage && showForm && (
         <section className="panel entry-panel" aria-labelledby="account-form-title">
           <div className="panel-heading">
             <div>
@@ -249,9 +252,11 @@ export function AccountManagement() {
             </span>
             <strong>{showArchived ? 'No archived accounts' : 'Your accounts start here'}</strong>
             <p>Add a checking account, savings, or a card to get your finances organized.</p>
-            <button className="text-link" type="button" onClick={() => setShowForm(true)}>
-              Add your first account <span aria-hidden="true">&gt;</span>
-            </button>
+            {canManage && (
+              <button className="text-link" type="button" onClick={() => setShowForm(true)}>
+                Add your first account <span aria-hidden="true">&gt;</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="account-card-grid">
@@ -269,14 +274,16 @@ export function AccountManagement() {
                       size={19}
                     />
                   </span>
-                  <button
-                    className="more-button"
-                    type="button"
-                    aria-label={`More options for ${account.name}`}
-                    onClick={() => void setArchived(account)}
-                  >
-                    <DashboardIcon name="more" size={19} />
-                  </button>
+                  {canManage && (
+                    <button
+                      className="more-button"
+                      type="button"
+                      aria-label={`More options for ${account.name}`}
+                      onClick={() => void setArchived(account)}
+                    >
+                      <DashboardIcon name="more" size={19} />
+                    </button>
+                  )}
                 </div>
                 <p className="account-type-label">
                   {typeLabels[account.type]}
@@ -289,16 +296,18 @@ export function AccountManagement() {
                   <span>Current balance</span>
                   <strong>{formatMoney(account.currentBalanceMinorUnits, account.currency)}</strong>
                 </div>
-                <button
-                  className="account-archive-link"
-                  type="button"
-                  onClick={() => void setArchived(account)}
-                >
-                  {account.archived ? 'Restore account' : 'Archive account'}
-                </button>
+                {canManage && (
+                  <button
+                    className="account-archive-link"
+                    type="button"
+                    onClick={() => void setArchived(account)}
+                  >
+                    {account.archived ? 'Restore account' : 'Archive account'}
+                  </button>
+                )}
               </article>
             ))}
-            {!showArchived && (
+            {!showArchived && canManage && (
               <button className="add-account-card" type="button" onClick={() => setShowForm(true)}>
                 <span>
                   <DashboardIcon name="plus" size={19} />

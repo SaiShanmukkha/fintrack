@@ -13,7 +13,7 @@ test('home page renders and remains usable on a narrow viewport', async ({ page 
   await page.goto('/');
   await expect(page.locator('.app-shell')).toHaveAttribute('data-hydrated', 'true');
 
-  await expect(page.getByRole('heading', { name: /good morning, sarah/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /your monthly overview/i })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Mobile finance navigation' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
   await expect(page.getByText('SAMPLE DASHBOARD')).toBeVisible();

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AuthControls } from '@/components/auth-controls';
 import { RecurringManagement } from '@/features/finance/recurring-management';
 
 export default function RecurringPage() {
@@ -20,9 +21,7 @@ export default function RecurringPage() {
           <Link href="/loans">Loans</Link>
           <Link href="/reports">Reports</Link>
         </nav>
-        <span className="local-workspace-label">
-          <i /> Local workspace
-        </span>
+        <AuthControls />
       </header>
       <main className="management-main">
         <RecurringManagement />
