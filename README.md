@@ -57,7 +57,9 @@ server-side authorization rules, and logging fields.
 Finance records persist in MongoDB under the authenticated Keycloak subject. Ordered migrations
 create and evolve collections; migrations do not rewrite financial records implicitly. Shared
 accounts and account-specific memberships are not implemented yet, so each global role applies only
-to the signed-in user's own data. See [the finance data model](docs/finance-data-model.md).
+to the signed-in user's own data. Records created by the former local development identity are not
+automatically reassigned to a Keycloak user; they remain in MongoDB but are outside the new user's
+scope until deliberately migrated. See [the finance data model](docs/finance-data-model.md).
 
 MinIO Community Edition is included only as a pinned local S3-compatibility target. The upstream
 [repository is archived](https://github.com/minio/minio), and its published container image is no

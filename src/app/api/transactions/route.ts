@@ -13,9 +13,9 @@ import {
 } from '@/features/finance/validation';
 
 export async function GET(request: Request) {
+  const url = new URL(request.url);
   try {
     const principal = await getFinancePrincipal();
-    const url = new URL(request.url);
     const result = await listTransactions(
       principal.subject,
       parseTransactionFilters(url.searchParams),
