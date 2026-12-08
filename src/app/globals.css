@@ -4255,6 +4255,27 @@ body,
 .identity-admin-card-wide {
   width: min(100%, 760px);
 }
+.admin-loading-brand {
+  width: 190px;
+  height: 30px;
+  border-radius: 8px;
+}
+.admin-loading-theme {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+.admin-loading-title {
+  width: min(75%, 360px);
+  height: 38px;
+  border-radius: 8px;
+}
+.admin-loading-description {
+  width: min(92%, 520px);
+  height: 18px;
+  margin-top: 14px;
+  border-radius: 6px;
+}
 .identity-admin-title-row,
 .identity-users-heading,
 .identity-pagination {
