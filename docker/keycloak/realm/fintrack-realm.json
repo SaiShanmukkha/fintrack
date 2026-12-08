@@ -45,6 +45,55 @@
           }
         }
       ]
+    },
+    {
+      "name": "fintrack-identity-claims",
+      "description": "Minimal identity claims required by FinTrack sign-in",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "fintrack-user-name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "fintrack-user-email",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "email",
+            "claim.name": "email",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "fintrack-username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
     }
   ],
   "clients": [
@@ -64,7 +113,24 @@
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
-      "defaultClientScopes": ["profile", "email", "roles", "web-origins", "fintrack-api-audience"]
+      "protocolMappers": [
+        {
+          "name": "fintrack-realm-roles-in-id-token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ],
+      "defaultClientScopes": ["fintrack-identity-claims", "fintrack-api-audience"]
     },
     {
       "clientId": "fintrack-identity-admin",
@@ -97,7 +163,7 @@
           }
         }
       ],
-      "defaultClientScopes": ["profile", "email", "roles", "web-origins"]
+      "defaultClientScopes": ["fintrack-identity-claims"]
     },
     {
       "clientId": "fintrack-admin-api",
@@ -110,7 +176,7 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "defaultClientScopes": ["roles", "kc-admin-api"]
+      "defaultClientScopes": ["kc-admin-api"]
     },
     {
       "clientId": "fintrack-api",

@@ -1,3 +1,5 @@
+export const keycloakAuthorizationParams = { scope: 'openid' } as const;
+
 export function isFinanceAuthConfigured(): boolean {
   return Boolean(
     process.env.AUTH_SECRET &&

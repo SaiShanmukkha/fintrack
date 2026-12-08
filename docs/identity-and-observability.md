@@ -25,7 +25,11 @@ The development realm defines `fintrack-admin` and `fintrack-viewer` as realm ro
 client protocol mapper includes `realm_access.roles` in the validated ID token used by Auth.js. The
 confidential web client uses Authorization Code with PKCE and
 has Direct Access Grants disabled. Its audience scope adds `fintrack-api` to the access token
-audience for future service integrations. Configure `AUTH_SECRET` with a unique production secret,
+audience for future service integrations. Both OIDC clients request only the `openid` scope so
+authentication does not depend on Keycloak's optional built-in `profile` and `email` scopes. A
+dedicated default `fintrack-identity-claims` scope supplies the username, name, and email claims in
+the ID token; realm roles are mapped directly to the ID token for server-side authorization.
+Configure `AUTH_SECRET` with a unique production secret,
 set `AUTH_KEYCLOAK_ID`, `AUTH_KEYCLOAK_SECRET`, and `AUTH_KEYCLOAK_ISSUER`, and set
 `AUTH_TRUST_HOST=true` only behind a correctly configured trusted reverse proxy. The UI session
 contains the stable Keycloak subject and recognized roles, but no Keycloak access or refresh token.

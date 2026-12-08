@@ -1,6 +1,7 @@
 import NextAuth from 'next-auth';
 import Keycloak from 'next-auth/providers/keycloak';
 import { authSessionMaxAgeSeconds, isAuthSessionExpired } from './auth-claims';
+import { keycloakAuthorizationParams } from './auth-config';
 import {
   hasIdentityAdminRole,
   canSignInToFinance,
@@ -15,6 +16,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientId: process.env.AUTH_KEYCLOAK_ID ?? 'fintrack-web',
       clientSecret: process.env.AUTH_KEYCLOAK_SECRET ?? '',
       issuer: process.env.AUTH_KEYCLOAK_ISSUER ?? 'http://localhost:8080/realms/fintrack',
+      authorization: { params: keycloakAuthorizationParams },
     }),
     Keycloak({
       id: 'keycloak-admin',
@@ -22,6 +24,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientId: process.env.AUTH_KEYCLOAK_ADMIN_ID ?? 'fintrack-identity-admin',
       clientSecret: process.env.AUTH_KEYCLOAK_ADMIN_SECRET ?? '',
       issuer: process.env.AUTH_KEYCLOAK_ISSUER ?? 'http://localhost:8080/realms/fintrack',
+      authorization: { params: keycloakAuthorizationParams },
     }),
   ],
   secret: process.env.AUTH_SECRET,

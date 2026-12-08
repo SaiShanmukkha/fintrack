@@ -1,13 +1,25 @@
 import realm from '../../docker/keycloak/realm/fintrack-realm.json';
+import { keycloakAuthorizationParams } from '../auth-config';
 import { describe, expect, it } from 'vitest';
 
 describe('development Keycloak realm', () => {
-  it('retains the built-in OpenID Connect client scopes and mappers', () => {
-    const web = realm.clients.find(({ clientId }) => clientId === 'fintrack-web');
+  it('requests only the OpenID Connect scope supported by the realm', () => {
+    expect(keycloakAuthorizationParams).toEqual({ scope: 'openid' });
+  });
 
-    expect(realm.attributes.CreateDefaultClientScopes).toBe('true');
-    expect(web?.defaultClientScopes).toEqual(
-      expect.arrayContaining(['profile', 'email', 'roles', 'web-origins']),
+  it('provides the required user claims through the dedicated identity scope', () => {
+    const web = realm.clients.find(({ clientId }) => clientId === 'fintrack-web');
+    const identityAdmin = realm.clients.find(
+      ({ clientId }) => clientId === 'fintrack-identity-admin',
+    );
+    const identityClaims = realm.clientScopes.find(
+      ({ name }) => name === 'fintrack-identity-claims',
+    );
+
+    expect(web?.defaultClientScopes).toContain('fintrack-identity-claims');
+    expect(identityAdmin?.defaultClientScopes).toContain('fintrack-identity-claims');
+    expect(identityClaims?.protocolMappers.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['fintrack-user-name', 'fintrack-user-email', 'fintrack-username']),
     );
   });
 
@@ -36,9 +48,9 @@ describe('development Keycloak realm', () => {
     });
     expect(api).toMatchObject({ bearerOnly: true, standardFlowEnabled: false });
     expect(web?.defaultClientScopes).toContain('fintrack-api-audience');
-    expect(audienceScope?.protocolMappers[0].config['included.client.audience']).toBe(
-      'fintrack-api',
-    );
+    expect(audienceScope?.protocolMappers[0]).toMatchObject({
+      config: { 'included.client.audience': 'fintrack-api' },
+    });
   });
 
   it('defines a separate confidential identity-admin client and callback', () => {
@@ -59,7 +71,7 @@ describe('development Keycloak realm', () => {
       serviceAccountsEnabled: true,
       standardFlowEnabled: false,
       directAccessGrantsEnabled: false,
-      defaultClientScopes: expect.arrayContaining(['roles', 'kc-admin-api']),
+      defaultClientScopes: ['kc-admin-api'],
     });
   });
 
