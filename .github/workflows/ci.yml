@@ -117,7 +117,7 @@ jobs:
           DOCKER_SCOUT_HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKER_SCOUT_HUB_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
         run: >-
-          docker run --rm
+          docker run --rm --user 0
           -e DOCKER_SCOUT_HUB_USER
           -e DOCKER_SCOUT_HUB_PASSWORD
           -v /var/run/docker.sock:/var/run/docker.sock
