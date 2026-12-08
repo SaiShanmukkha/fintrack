@@ -1,42 +1,17 @@
-import Link from 'next/link';
-import { AuthControls } from '@/components/auth-controls';
+import type { Metadata } from 'next';
+import { FinanceShell } from '@/components/finance-shell';
 import { RecurringManagement } from '@/features/finance/recurring-management';
+import { requireFinancePageAccess } from '@/features/finance/page-access';
 
-export default function RecurringPage() {
+export const metadata: Metadata = {
+  title: 'Recurring payments | FinTrack',
+  robots: { index: false, follow: false },
+};
+export default async function RecurringPage() {
+  await requireFinancePageAccess();
   return (
-    <div className="management-route">
-      <header className="management-route-header">
-        <Link className="management-brand" href="/">
-          <span className="brand-mark">F</span>
-          <strong>fintrack</strong>
-        </Link>
-        <nav aria-label="Finance sections">
-          <Link href="/">Overview</Link>
-          <Link href="/accounts">Accounts</Link>
-          <Link href="/categories">Categories</Link>
-          <Link href="/transactions">Transactions</Link>
-          <Link className="current" href="/recurring" aria-current="page">
-            Recurring
-          </Link>
-          <Link href="/loans">Loans</Link>
-          <Link href="/reports">Reports</Link>
-        </nav>
-        <AuthControls />
-      </header>
-      <main className="management-main">
-        <RecurringManagement />
-      </main>
-      <nav className="management-mobile-nav" aria-label="Mobile finance sections">
-        <Link href="/">Overview</Link>
-        <Link href="/accounts">Accounts</Link>
-        <Link href="/categories">Categories</Link>
-        <Link href="/transactions">Transactions</Link>
-        <Link className="current" href="/recurring" aria-current="page">
-          Recurring
-        </Link>
-        <Link href="/loans">Loans</Link>
-        <Link href="/reports">Reports</Link>
-      </nav>
-    </div>
+    <FinanceShell>
+      <RecurringManagement />
+    </FinanceShell>
   );
 }

@@ -201,7 +201,7 @@ async function applyMigration(
   }
 }
 
-export async function applyFinanceMigrations(db: Db): Promise<void> {
+async function applyMigrations(db: Db): Promise<void> {
   await applyMigration(db, '0001-accounts-and-categories', 1, async () => {
     for (const spec of collections) await ensureCollection(db, spec);
     await db
@@ -748,4 +748,38 @@ export async function applyFinanceMigrations(db: Db): Promise<void> {
       },
     );
   });
+
+  await applyMigration(db, '0009-identity-session-revocations', 9, async () => {
+    const collectionSpec: CollectionSpec = {
+      name: 'identity_session_revocations',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: ['subject', 'revokedAt', 'schemaVersion'],
+          properties: {
+            subject: { bsonType: 'string', minLength: 1, maxLength: 256 },
+            revokedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    };
+    await ensureCollection(db, collectionSpec);
+    await db
+      .collection('identity_session_revocations')
+      .createIndex({ subject: 1 }, { unique: true, name: 'identity_revocation_subject_unique' });
+  });
+}
+
+const appliedMigrations = new Map<string, Promise<void>>();
+
+export async function applyFinanceMigrations(db: Db): Promise<void> {
+  const databaseName = db.databaseName;
+  let migration = appliedMigrations.get(databaseName);
+  if (!migration) {
+    migration = applyMigrations(db);
+    appliedMigrations.set(databaseName, migration);
+    void migration.catch(() => appliedMigrations.delete(databaseName));
+  }
+  await migration;
 }

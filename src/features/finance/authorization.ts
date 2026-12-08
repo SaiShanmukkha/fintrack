@@ -61,6 +61,11 @@ export async function getFinancePrincipal(): Promise<FinancePrincipal> {
   const { auth } = await import('@/auth');
   const session = await auth();
   if (!session?.user?.id) throw new AuthenticationRequiredError();
+  if (!session.user.sessionIssuedAt) throw new AuthenticationRequiredError();
+  const { isIdentitySessionRevoked } = await import('@/features/identity/session-revocation');
+  if (await isIdentitySessionRevoked(session.user.id, session.user.sessionIssuedAt)) {
+    throw new AuthenticationRequiredError();
+  }
   const roles = [...new Set(session.user.roles.filter(isFinanceRole))];
   if (roles.length === 0) throw new ForbiddenError();
   return { subject: session.user.id, roles };

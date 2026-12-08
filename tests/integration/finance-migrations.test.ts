@@ -89,7 +89,12 @@ describe('finance migrations against MongoDB', () => {
       principalMinorUnits: 0,
       interestMinorUnits: 0,
     });
-    expect(await migrationLedger.countDocuments()).toBe(8);
+    expect(await migrationLedger.countDocuments()).toBe(9);
+    expect(
+      await db
+        .collection('identity_session_revocations')
+        .indexExists('identity_revocation_subject_unique'),
+    ).toBe(true);
     expect(
       await db
         .collection('categories')

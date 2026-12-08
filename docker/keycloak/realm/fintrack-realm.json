@@ -19,6 +19,10 @@
       {
         "name": "fintrack-viewer",
         "description": "Read-only application access for local development"
+      },
+      {
+        "name": "fintrack-user-admin",
+        "description": "Manage identities in the FinTrack identity console; no finance application access"
       }
     ]
   },
@@ -63,6 +67,52 @@
       "defaultClientScopes": ["profile", "email", "roles", "web-origins", "fintrack-api-audience"]
     },
     {
+      "clientId": "fintrack-identity-admin",
+      "name": "FinTrack Identity Administration",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FINTRACK_IDENTITY_ADMIN_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:3000/api/auth/callback/keycloak-admin"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "fintrack-realm-roles-in-id-token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ],
+      "defaultClientScopes": ["profile", "email", "roles", "web-origins"]
+    },
+    {
+      "clientId": "fintrack-admin-api",
+      "name": "FinTrack Identity Admin API",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FINTRACK_ADMIN_API_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["roles", "kc-admin-api"]
+    },
+    {
       "clientId": "fintrack-api",
       "name": "FinTrack API",
       "enabled": true,
@@ -75,6 +125,30 @@
     }
   ],
   "users": [
+    {
+      "username": "service-account-fintrack-admin-api",
+      "enabled": true,
+      "serviceAccountClientId": "fintrack-admin-api",
+      "clientRoles": {
+        "realm-management": ["manage-users", "view-users", "query-users"]
+      }
+    },
+    {
+      "username": "dev-identity-admin",
+      "enabled": true,
+      "email": "dev-identity-admin@example.test",
+      "emailVerified": true,
+      "firstName": "Development",
+      "lastName": "Identity Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FINTRACK_IDENTITY_ADMIN_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["fintrack-user-admin"]
+    },
     {
       "username": "dev-admin",
       "enabled": true,

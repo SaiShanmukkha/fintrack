@@ -21,30 +21,51 @@ flowchart LR
   App -->|Role policy + owner scope| MongoDB
 ```
 
-The development realm defines `fintrack-admin` and `fintrack-viewer` as realm roles. They appear in
-the `realm_access.roles` claim. The confidential web client uses Authorization Code with PKCE and
+The development realm defines `fintrack-admin` and `fintrack-viewer` as realm roles. A dedicated
+client protocol mapper includes `realm_access.roles` in the validated ID token used by Auth.js. The
+confidential web client uses Authorization Code with PKCE and
 has Direct Access Grants disabled. Its audience scope adds `fintrack-api` to the access token
 audience for future service integrations. Configure `AUTH_SECRET` with a unique production secret,
 set `AUTH_KEYCLOAK_ID`, `AUTH_KEYCLOAK_SECRET`, and `AUTH_KEYCLOAK_ISSUER`, and set
 `AUTH_TRUST_HOST=true` only behind a correctly configured trusted reverse proxy. The UI session
-contains the subject and recognized roles, but no Keycloak access or refresh token.
+contains the stable Keycloak subject and recognized roles, but no Keycloak access or refresh token.
+Global role assignments are captured at sign-in. In-app role changes and user disable actions revoke
+FinTrack sessions through the versioned MongoDB identity-revocation ledger before applying the
+Keycloak change. Changes made directly in Keycloak require the affected user to sign out and back in;
+the app session has an eight-hour absolute maximum age.
 
 | Role              | Application capability                                                                 |
 | ----------------- | -------------------------------------------------------------------------------------- |
 | `fintrack-admin`  | Create, edit, and delete financial data for accounts the user is authorized to manage. |
 | `fintrack-viewer` | Read transactions, accounts, and reports. No financial data mutations.                 |
 
+Identity administration uses a separate confidential OIDC client (`fintrack-identity-admin`) and
+the independent `fintrack-user-admin` role. That role is never mapped to a finance role, the
+identity-admin provider stores an empty finance-role set, and finance page/API guards reject that
+session. The admin portal uses a separate server-only service account client
+(`fintrack-admin-api`) for user list/create/enable/disable and finance-role assignment. Its service
+account is restricted to `query-users`, `view-users`, and `manage-users`; never grant it
+`realm-admin`. Keycloak 26.8.2 also requires the built-in `kc-admin-api` client scope on service
+account clients that call the Admin REST API. The realm import includes this scope because the Admin
+REST API rejects tokens without it.
+
+The admin console only assigns `fintrack-admin` or `fintrack-viewer`. It prevents changes to
+identity-administrator accounts and does not log passwords, email addresses, or credentials. New
+accounts receive a temporary password that must be changed at first sign-in. Workspace sharing is
+not implemented yet: do not treat Keycloak groups as finance data grants. Add account/workspace
+membership in MongoDB and enforce it at each repository boundary before enabling shared workspaces.
+
 For the initial personal setup, the realm's admin user has access to the owner's data and the viewer
 is read-only. In a shared-account feature, do not treat a global Keycloak role as permission to every
 account. Store account membership and account-scoped roles in MongoDB, keyed by Keycloak's stable
 `sub` and the account ID; combine those grants with the global role at the server boundary. Keep
-account-level grants out of long-lived tokens so changes take effect without waiting for token expiry.
+account-level grants out of tokens so membership changes can take effect without waiting for session
+expiry.
 
 The Keycloak `local-admin` bootstrap account manages the identity provider in the `master` realm. It
-is separate from FinTrack's `dev-admin` user and must never be used as an application login.
-For production, manage users and global role assignments through Keycloak. If FinTrack later offers
-an in-app user administration screen, have its server call the Keycloak Admin API with a dedicated,
-least-privilege service account; never expose an admin credential to the browser.
+is separate from FinTrack's `dev-admin` user and must never be used as an application login. The
+`fintrack-admin-api` client secret belongs only in the server environment. Protect and rotate it as
+an administrative credential; do not place it in client bundles or log it.
 
 ## Structured logs
 

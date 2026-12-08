@@ -60,6 +60,9 @@ services:
       FINTRACK_ADMIN_PASSWORD: ${FINTRACK_ADMIN_PASSWORD:-dev-admin-change-me}
       FINTRACK_VIEWER_PASSWORD: ${FINTRACK_VIEWER_PASSWORD:-dev-viewer-change-me}
       FINTRACK_WEB_CLIENT_SECRET: ${FINTRACK_WEB_CLIENT_SECRET:-fintrack-local-web-client-secret}
+      FINTRACK_IDENTITY_ADMIN_PASSWORD: ${FINTRACK_IDENTITY_ADMIN_PASSWORD:-dev-identity-admin-change-me}
+      FINTRACK_IDENTITY_ADMIN_CLIENT_SECRET: ${FINTRACK_IDENTITY_ADMIN_CLIENT_SECRET:-fintrack-local-identity-admin-secret}
+      FINTRACK_ADMIN_API_CLIENT_SECRET: ${FINTRACK_ADMIN_API_CLIENT_SECRET:-fintrack-local-admin-api-secret}
     ports:
       - '127.0.0.1:8080:8080'
     volumes:
