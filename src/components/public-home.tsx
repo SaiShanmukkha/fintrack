@@ -5,6 +5,7 @@ import { signIn } from 'next-auth/react';
 import { DashboardIcon } from './dashboard-icon';
 import { ThemeToggle } from './theme-toggle';
 import { useAuthConfigured } from './auth-session-provider';
+import { BrandMark } from './brand-mark';
 
 const highlights = [
   ['wallet', 'Know where you stand', 'See accounts, income, and spending in one calm overview.'],
@@ -19,9 +20,7 @@ export function PublicHome() {
     <main className="public-home">
       <header className="public-header">
         <Link className="public-brand" href="/" aria-label="FinTrack home">
-          <span className="brand-mark">
-            <DashboardIcon name="activity" size={19} />
-          </span>
+          <BrandMark />
           <span>fintrack</span>
         </Link>
         <div className="public-header-actions">

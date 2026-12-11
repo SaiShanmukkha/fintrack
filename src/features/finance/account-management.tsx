@@ -230,14 +230,18 @@ export function AccountManagement() {
             </h2>
             <p>Balances are kept separate by currency.</p>
           </div>
-          <button
-            className="filter-button"
-            type="button"
-            onClick={() => setShowArchived((show) => !show)}
-          >
-            {showArchived ? 'Hide archived' : 'Show archived'}{' '}
-            <DashboardIcon name="chevron-down" size={14} />
-          </button>
+          <label className="archived-toggle">
+            <span className="archived-toggle-label">Show archived</span>
+            <span className="settings-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={showArchived}
+                onChange={(event) => setShowArchived(event.target.checked)}
+              />
+              <span className="settings-switch-track" aria-hidden="true" />
+            </span>
+          </label>
         </div>
         {isLoading ? (
           <div className="empty-state panel">

@@ -164,7 +164,11 @@ export function CategoryManagement() {
               {editing ? 'EDIT' : '01'} <i>/</i> 02
             </span>
           </div>
-          <form className="finance-form category-form" onSubmit={saveCategory}>
+          <form
+            key={editing?.id ?? 'new-category'}
+            className="finance-form category-form"
+            onSubmit={saveCategory}
+          >
             <label className="form-field">
               <span>
                 Category name <b>*</b>
@@ -230,14 +234,18 @@ export function CategoryManagement() {
             </h2>
             <p>Keep income and spending easy to understand.</p>
           </div>
-          <button
-            className="filter-button"
-            type="button"
-            onClick={() => setShowArchived((show) => !show)}
-          >
-            {showArchived ? 'Hide archived' : 'Show archived'}{' '}
-            <DashboardIcon name="chevron-down" size={14} />
-          </button>
+          <label className="archived-toggle">
+            <span className="archived-toggle-label">Show archived</span>
+            <span className="settings-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={showArchived}
+                onChange={(event) => setShowArchived(event.target.checked)}
+              />
+              <span className="settings-switch-track" aria-hidden="true" />
+            </span>
+          </label>
         </div>
         {isLoading ? (
           <div className="empty-state panel">
@@ -322,8 +330,12 @@ function CategoryGroup({
             </span>
             <span className="managed-category-name">
               <strong>{category.name}</strong>
-              {category.isDefault && <small>Default</small>}
-              {category.archived && <small>Archived</small>}
+              {category.isDefault && (
+                <small className="category-tag category-tag-default">Default</small>
+              )}
+              {category.archived && (
+                <small className="category-tag category-tag-archived">Archived</small>
+              )}
             </span>
             {canManage && (
               <button

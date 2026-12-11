@@ -18,8 +18,56 @@ test('home page renders and remains usable on a narrow viewport', async ({ page 
   await waitForDashboardToLoad(page);
   await expect(page.getByRole('navigation', { name: 'Mobile finance navigation' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
-  await expect(page.getByText('SAMPLE DASHBOARD')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start with one small step' })).toBeVisible();
   await expect(page.locator('body')).toBeVisible();
+});
+
+test('home page hydrates without browser errors', async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on('pageerror', (error) => browserErrors.push(error.message));
+
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+
+  expect(browserErrors).toEqual([]);
+});
+
+test('sidebar stays fixed while the page scrolls and scrolls its own content on short viewports', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.goto('/categories');
+  await waitForCategoriesToLoad(page);
+
+  const sidebar = page.locator('.sidebar');
+  expect(await sidebar.evaluate((element) => element.getBoundingClientRect().height)).toBe(480);
+  expect(await sidebar.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+    true,
+  );
+  await page.evaluate(() => window.scrollTo(0, 320));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await sidebar.evaluate((element) => Math.round(element.getBoundingClientRect().top))).toBe(
+    0,
+  );
+  await sidebar.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  expect(await sidebar.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+});
+
+test('transaction search keeps advanced filters out of the way until requested', async ({
+  page,
+}) => {
+  await page.goto('/transactions');
+  await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toBeVisible();
+
+  const toggle = page.getByRole('button', { name: /filters/i });
+  const typeFilter = page.getByRole('combobox', { name: 'Filter by transaction type' });
+  await expect(typeFilter).toBeHidden();
+  await toggle.click();
+  await expect(typeFilter).toBeVisible();
+  await typeFilter.selectOption('expense');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.transaction-filter-count')).toHaveText('1');
 });
 
 test('balance visibility can be toggled without changing the dashboard layout', async ({
@@ -29,11 +77,35 @@ test('balance visibility can be toggled without changing the dashboard layout', 
   await waitForDashboardToLoad(page);
 
   const balance = page.locator('.balance-amount');
-  await expect(balance).toContainText('$18,420.50');
+  await expect(balance).toHaveText('No accounts yet');
   await page.getByRole('button', { name: 'Hide balances' }).click();
   await expect(balance).toHaveText('Hidden');
   await page.getByRole('button', { name: 'Show balances' }).click();
-  await expect(balance).toContainText('$18,420.50');
+  await expect(balance).toHaveText('No accounts yet');
+});
+
+test('settings stays in the top navigation and saves the dashboard privacy preference', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Finance sections' })
+      .getByRole('link', { name: 'Settings' }),
+  ).toHaveCount(0);
+
+  const hideAmounts = page.getByRole('switch', { name: 'Hide amounts on the overview' });
+  await expect(hideAmounts).not.toBeChecked();
+  await page.locator('.settings-switch').click();
+  await expect(hideAmounts).toBeChecked();
+
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+  await expect(page.locator('.balance-amount')).toHaveText('Hidden');
 });
 
 test('an account can be added and archived', async ({ page }) => {
@@ -63,6 +135,12 @@ test('a category can be added and archived', async ({ page }) => {
   await expect(page.getByText(categoryName, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Archive ${categoryName}` }).click();
   await expect(page.getByText(`${categoryName} was archived.`)).toBeVisible();
+
+  const archivedToggle = page.getByRole('switch', { name: 'Show archived' });
+  await expect(archivedToggle).not.toBeChecked();
+  await page.locator('.archived-toggle').click();
+  await expect(archivedToggle).toBeChecked();
+  await expect(page.getByText(categoryName, { exact: true })).toBeVisible();
 });
 
 test('income, expenses, and transfers update account balances', async ({ page }) => {

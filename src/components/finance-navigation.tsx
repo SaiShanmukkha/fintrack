@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSyncExternalStore } from 'react';
 import { DashboardIcon } from './dashboard-icon';
+import { BrandMark } from './brand-mark';
 
 const navItems = [
   { label: 'Overview', icon: 'grid', href: '/' },
@@ -60,9 +61,7 @@ export function FinanceSidebar() {
     >
       <div className="sidebar-brand-row">
         <Link className="brand" href="/" aria-label="FinTrack home">
-          <span className="brand-mark">
-            <DashboardIcon name="activity" size={20} />
-          </span>
+          <BrandMark />
           <span className="brand-copy">
             <strong>fintrack</strong>
             <small>PERSONAL FINANCE</small>
@@ -80,18 +79,8 @@ export function FinanceSidebar() {
         </button>
       </div>
 
-      <div className="workspace-switcher" title={collapsed ? 'Personal workspace' : undefined}>
-        <span className="workspace-avatar">P</span>
-        <span className="workspace-copy">
-          <strong>Personal workspace</strong>
-          <small>Private to your account</small>
-        </span>
-        <DashboardIcon name="chevron-down" size={16} />
-      </div>
-
       <nav className="primary-nav" aria-label="Finance sections">
         <SidebarItems compact={collapsed} />
-        <p className="nav-caption nav-caption-spaced">PREFERENCES</p>
       </nav>
 
       <div className="sidebar-bottom">

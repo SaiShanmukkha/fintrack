@@ -2,6 +2,7 @@ import { Dashboard } from '@/components/dashboard';
 import { PublicHome } from '@/components/public-home';
 import { isFinanceAuthConfigured } from '@/auth-config';
 import { connection } from 'next/server';
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { isIdentitySessionRevoked } from '@/features/identity/session-revocation';
 
@@ -28,9 +29,24 @@ function hasCiTestSession(): boolean {
   );
 }
 
-export default async function Home() {
-  if (hasCiTestSession()) return <Dashboard />;
+export default function Home() {
+  if (hasCiTestSession()) {
+    return (
+      <Suspense fallback={<PublicHome />}>
+        <Dashboard />
+      </Suspense>
+    );
+  }
   if (!isFinanceAuthConfigured()) return <PublicHome />;
+
+  return (
+    <Suspense fallback={<PublicHome />}>
+      <AuthenticatedHome />
+    </Suspense>
+  );
+}
+
+async function AuthenticatedHome() {
   await connection();
   const { auth } = await import('@/auth');
   const session = await auth();
