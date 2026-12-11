@@ -7,6 +7,7 @@ import { AuthControls } from './auth-controls';
 import { FinanceMobileNav, FinanceSidebar } from './finance-navigation';
 import { ThemeToggle } from './theme-toggle';
 import { DashboardIcon } from './dashboard-icon';
+import { BrandMark } from './brand-mark';
 
 export function FinanceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -17,9 +18,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
       <div className="main-column">
         <header className="topbar">
           <div className="mobile-brand">
-            <span className="brand-mark">
-              <DashboardIcon name="activity" size={18} />
-            </span>
+            <BrandMark />
             <strong>fintrack</strong>
           </div>
           <div className="topbar-spacer" />

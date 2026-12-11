@@ -32,15 +32,22 @@ test('home page hydrates without browser errors', async ({ page }) => {
   expect(browserErrors).toEqual([]);
 });
 
-test('sidebar stays within a short viewport and scrolls its own content', async ({ page }) => {
+test('sidebar stays fixed while the page scrolls and scrolls its own content on short viewports', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 480 });
-  await page.goto('/transactions');
-  await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toBeVisible();
+  await page.goto('/categories');
+  await waitForCategoriesToLoad(page);
 
   const sidebar = page.locator('.sidebar');
   expect(await sidebar.evaluate((element) => element.getBoundingClientRect().height)).toBe(480);
   expect(await sidebar.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
     true,
+  );
+  await page.evaluate(() => window.scrollTo(0, 320));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await sidebar.evaluate((element) => Math.round(element.getBoundingClientRect().top))).toBe(
+    0,
   );
   await sidebar.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
   expect(await sidebar.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
@@ -128,6 +135,12 @@ test('a category can be added and archived', async ({ page }) => {
   await expect(page.getByText(categoryName, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Archive ${categoryName}` }).click();
   await expect(page.getByText(`${categoryName} was archived.`)).toBeVisible();
+
+  const archivedToggle = page.getByRole('switch', { name: 'Show archived' });
+  await expect(archivedToggle).not.toBeChecked();
+  await page.locator('.archived-toggle').click();
+  await expect(archivedToggle).toBeChecked();
+  await expect(page.getByText(categoryName, { exact: true })).toBeVisible();
 });
 
 test('income, expenses, and transfers update account balances', async ({ page }) => {

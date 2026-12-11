@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSyncExternalStore } from 'react';
 import { DashboardIcon } from './dashboard-icon';
+import { BrandMark } from './brand-mark';
 
 const navItems = [
   { label: 'Overview', icon: 'grid', href: '/' },
@@ -60,9 +61,7 @@ export function FinanceSidebar() {
     >
       <div className="sidebar-brand-row">
         <Link className="brand" href="/" aria-label="FinTrack home">
-          <span className="brand-mark">
-            <DashboardIcon name="activity" size={20} />
-          </span>
+          <BrandMark />
           <span className="brand-copy">
             <strong>fintrack</strong>
             <small>PERSONAL FINANCE</small>

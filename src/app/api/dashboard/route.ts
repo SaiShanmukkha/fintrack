@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { getFinancePrincipal } from '@/features/finance/authorization';
 import { errorResponse, jsonResponse } from '@/features/finance/http';
 import { getFinancialReport } from '@/features/finance/reports';
@@ -7,8 +8,8 @@ import {
   listTransactions,
 } from '@/features/finance/repository';
 
-export async function GET(request: Request) {
-  new URL(request.url);
+export async function GET() {
+  await connection();
   try {
     const principal = await getFinancePrincipal();
     const [report, accounts, ledger, schedules] = await Promise.all([

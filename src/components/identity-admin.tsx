@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { signIn, signOut, useSession } from 'next-auth/react';
 import { DashboardIcon } from './dashboard-icon';
 import { ThemeToggle } from './theme-toggle';
+import { BrandMark } from './brand-mark';
 
 type User = {
   id: string;
@@ -121,9 +122,7 @@ export function IdentityAdmin({
     <main className="identity-admin-page">
       <header className="identity-admin-header">
         <div className="public-brand">
-          <span className="brand-mark">
-            <DashboardIcon name="shield" size={19} />
-          </span>
+          <BrandMark />
           <span>FinTrack Identity</span>
         </div>
         <ThemeToggle />

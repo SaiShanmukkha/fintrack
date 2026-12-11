@@ -40,7 +40,9 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
 }
 
@@ -50,7 +52,9 @@ button {
 
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid #8bd6b6;
   outline-offset: 3px;
 }
@@ -95,14 +99,24 @@ input:focus-visible {
 }
 
 .brand-mark {
+  position: relative;
   display: grid;
   width: 39px;
   height: 39px;
   flex: 0 0 auto;
+  overflow: hidden;
   place-items: center;
   border-radius: 13px;
-  background: #e4f5ed;
+  background: #0b0f1c;
   color: #08724e;
+}
+
+.brand-mark-image {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .brand-copy,
@@ -1931,14 +1945,19 @@ input:focus-visible {
   height: 39px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #fff;
+  background-color: var(--field-background);
   padding: 0 11px;
-  color: #35453b;
+  color: var(--foreground);
   font-size: 11px;
 }
 
 .form-field select {
+  padding-right: 34px;
   cursor: pointer;
+}
+
+.form-field select:hover {
+  border-color: #b8ccc0;
 }
 
 .form-field input::placeholder {
@@ -2414,13 +2433,23 @@ input:focus-visible {
   white-space: nowrap;
 }
 
-.managed-category-name small {
+.managed-category-name small,
+.category-tag {
   flex: 0 0 auto;
-  border-radius: 5px;
-  background: #f3f6f3;
-  padding: 3px 5px;
-  color: #9aa69e;
-  font-size: 7px;
+  border: 1px solid #dfe8e2;
+  border-radius: 6px;
+  background: #eef4f0;
+  padding: 2px 6px;
+  color: #53645a;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.category-tag-archived {
+  border-color: #e6dfd1;
+  background: #f6f2e8;
+  color: #7c6744;
 }
 
 .category-action {
@@ -2499,18 +2528,34 @@ input:focus-visible {
   min-width: 0;
   border: 0;
   outline: 0;
-  background: transparent;
-  color: #35453b;
+  background-color: transparent;
+  color: var(--foreground);
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .transaction-search-field input::placeholder {
   color: #75837a;
 }
 
+.transaction-filter-field:has(> select) {
+  padding: 0;
+}
+
 .transaction-filter-field select {
+  height: 100%;
+  border-radius: 7px;
+  padding: 0 30px 0 10px;
   cursor: pointer;
+}
+
+.transaction-filter-field:focus-within {
+  border-color: #81c6a4;
+  outline: 3px solid rgb(84 174 128 / 13%);
+}
+
+.transaction-filter-field select:focus-visible {
+  outline: 0;
 }
 
 .transaction-apply-filter {
@@ -4119,20 +4164,29 @@ input:focus-visible {
 .report-period-select {
   display: grid;
   gap: 6px;
-  min-width: 160px;
-  color: #536258;
+  min-width: 168px;
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
 }
 
 .report-period-select select {
   min-height: 40px;
-  border: 1px solid #dce6df;
+  border: 1px solid var(--line);
   border-radius: 9px;
-  background: #fff;
-  padding: 0 11px;
-  color: #263b2f;
+  background-color: var(--field-background);
+  padding: 0 34px 0 12px;
+  color: var(--foreground);
   font: inherit;
+}
+
+.report-period-select select:hover {
+  border-color: #b8ccc0;
+}
+
+.report-period-select select:focus {
+  border-color: #81c6a4;
+  outline: 3px solid rgb(84 174 128 / 13%);
 }
 
 .report-disclaimer {
@@ -4222,6 +4276,7 @@ input:focus-visible {
   --negative-surface: #fff0e8;
   --info-surface: #e8f3fb;
   --transfer-surface: #f0edfa;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23536158' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 :root[data-theme='dark'] {
@@ -4248,6 +4303,7 @@ input:focus-visible {
   --negative-surface: #3b2b27;
   --info-surface: #20333d;
   --transfer-surface: #302b3d;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23b3c1b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 html,
@@ -4327,7 +4383,18 @@ body,
   gap: 6px;
 }
 .route-transition {
-  animation: route-enter 180ms ease-out both;
+  animation: route-fade 160ms ease-out;
+}
+@keyframes route-fade {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.route-content {
+  animation: route-enter 180ms ease-out;
 }
 @keyframes route-enter {
   from {
@@ -4336,7 +4403,7 @@ body,
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 .page-loading {
@@ -4855,9 +4922,13 @@ body,
   min-height: 38px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface);
+  background-color: var(--surface);
   padding: 0 10px;
   color: var(--foreground);
+}
+.identity-user-form-grid select,
+.identity-users-table select {
+  padding-right: 34px;
 }
 .identity-users-heading {
   margin: 26px 0 12px;
@@ -5089,6 +5160,7 @@ body,
 }
 @media (prefers-reduced-motion: reduce) {
   .route-transition,
+  .route-content,
   .skeleton {
     animation: none;
   }
@@ -5366,11 +5438,208 @@ body,
 :root[data-theme='dark'] .transaction-search-field input,
 :root[data-theme='dark'] .transaction-filter-field select,
 :root[data-theme='dark'] .transaction-filter-field input {
+  border: 0;
+  background-color: transparent;
   color: var(--foreground);
 }
 
 :root[data-theme='dark'] .transaction-search-field input::placeholder {
   color: var(--text-muted);
+}
+
+/* Unified dropdown styling across forms, filters, reports, and admin views. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: light;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px 14px;
+  padding-right: 34px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+select option,
+select optgroup {
+  background-color: var(--field-background);
+  color: var(--foreground);
+}
+
+select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+:root[data-theme='dark'] select {
+  color-scheme: dark;
+}
+
+:root[data-theme='dark'] select option,
+:root[data-theme='dark'] select optgroup {
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+:root[data-theme='dark'] .form-field select:hover,
+:root[data-theme='dark'] .report-period-select select:hover,
+:root[data-theme='dark'] .identity-user-form-grid select:hover,
+:root[data-theme='dark'] .identity-users-table select:hover {
+  border-color: #4d6457;
+}
+
+:root[data-theme='dark'] .form-field input:focus,
+:root[data-theme='dark'] .form-field select:focus,
+:root[data-theme='dark'] .report-period-select select:focus,
+:root[data-theme='dark'] .transaction-filter-field:focus-within {
+  border-color: #5bb486;
+  outline: 3px solid rgb(139 209 169 / 20%);
+}
+
+.transaction-filter-toggle svg {
+  transition: transform 150ms ease;
+}
+
+.transaction-filter-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+/* Toggle switch control for showing archived accounts and categories. */
+.archived-toggle {
+  display: inline-flex;
+  min-height: 34px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 0 10px 0 12px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.archived-toggle:hover {
+  border-color: #c7d6cc;
+  background: var(--surface-hover);
+}
+
+.archived-toggle .settings-switch {
+  width: 36px;
+  height: 20px;
+}
+
+.archived-toggle .settings-switch-track::after {
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+}
+
+.archived-toggle .settings-switch input:checked + .settings-switch-track::after {
+  transform: translateX(16px);
+}
+
+:root[data-theme='dark'] .archived-toggle {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+:root[data-theme='dark'] .archived-toggle:hover {
+  border-color: #4a6053;
+  background: var(--surface-hover);
+}
+
+/* Dark theme styling for category tags, icons, archived states, and counts. */
+:root[data-theme='dark'] .managed-category-row {
+  border-top-color: var(--border-soft);
+}
+
+:root[data-theme='dark'] .managed-category-row.is-archived,
+:root[data-theme='dark'] .account-card.is-archived {
+  background-color: #141c17;
+}
+
+:root[data-theme='dark'] .managed-category-name small,
+:root[data-theme='dark'] .category-tag {
+  border-color: #2f493b;
+  background: #1e3127;
+  color: #a5d3b8;
+}
+
+:root[data-theme='dark'] .category-tag-archived,
+:root[data-theme='dark'] .archived-badge {
+  border: 1px solid #484031;
+  background: #2b261d;
+  color: #d8c198;
+}
+
+:root[data-theme='dark'] .count-pill {
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+
+:root[data-theme='dark'] .category-action {
+  color: var(--text-muted);
+}
+
+:root[data-theme='dark'] .category-action:hover {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
+:root[data-theme='dark'] .managed-category-icon.green {
+  background: #1d3528;
+  color: #7ed1a4;
+}
+
+:root[data-theme='dark'] .managed-category-icon.blue {
+  background: #1d2d3e;
+  color: #8cb8eb;
+}
+
+:root[data-theme='dark'] .managed-category-icon.purple {
+  background: #2b253d;
+  color: #b9a8ee;
+}
+
+:root[data-theme='dark'] .managed-category-icon.gray {
+  background: #242e28;
+  color: #aebdb4;
+}
+
+:root[data-theme='dark'] .managed-category-icon.orange {
+  background: #3a2920;
+  color: #f0ab83;
+}
+
+:root[data-theme='dark'] .managed-category-icon.yellow {
+  background: #352f1e;
+  color: #e2c572;
+}
+
+:root[data-theme='dark'] .managed-category-icon.red {
+  background: #3b2425;
+  color: #f09c98;
+}
+
+:root[data-theme='dark'] .managed-category-icon.pink {
+  background: #382430;
+  color: #e69ec2;
 }
 
 @media (max-width: 760px) {
