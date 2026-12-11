@@ -27,6 +27,7 @@
 html {
   min-height: 100%;
   background: var(--background);
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -1816,11 +1817,20 @@ textarea:focus-visible {
   font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
 }
 
-.auth-button:hover {
+.auth-button:hover:not(:disabled) {
   border-color: #bddacb;
   background: #f5faf7;
+}
+
+.auth-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .management-main {
@@ -4308,22 +4318,22 @@ textarea:focus-visible {
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23b3c1b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
-html,
-body,
-.app-shell,
-.main-column,
-.sidebar,
-.topbar,
-.management-route,
-.management-route-header,
-.management-main,
-.panel,
-.metric-card,
-.account-card,
-.transaction-list,
-.form-panel,
-.finance-card,
-.public-home {
+:root[data-theme-transition='true'],
+:root[data-theme-transition='true'] body,
+:root[data-theme-transition='true'] .app-shell,
+:root[data-theme-transition='true'] .main-column,
+:root[data-theme-transition='true'] .sidebar,
+:root[data-theme-transition='true'] .topbar,
+:root[data-theme-transition='true'] .management-route,
+:root[data-theme-transition='true'] .management-route-header,
+:root[data-theme-transition='true'] .management-main,
+:root[data-theme-transition='true'] .panel,
+:root[data-theme-transition='true'] .metric-card,
+:root[data-theme-transition='true'] .account-card,
+:root[data-theme-transition='true'] .transaction-list,
+:root[data-theme-transition='true'] .form-panel,
+:root[data-theme-transition='true'] .finance-card,
+:root[data-theme-transition='true'] .public-home {
   transition:
     background-color 180ms ease,
     color 180ms ease,
@@ -4335,16 +4345,11 @@ body,
   padding: 26px 16px 17px;
   transition:
     width var(--sidebar-duration) var(--sidebar-ease),
-    padding var(--sidebar-duration) var(--sidebar-ease),
-    background-color 180ms ease,
-    border-color 180ms ease;
+    padding var(--sidebar-duration) var(--sidebar-ease);
 }
 .main-column {
   margin-left: 252px;
-  transition:
-    margin-left var(--sidebar-duration) var(--sidebar-ease),
-    background-color 180ms ease,
-    color 180ms ease;
+  transition: margin-left var(--sidebar-duration) var(--sidebar-ease);
 }
 .sidebar .sidebar-brand-row {
   transition: gap var(--sidebar-duration) var(--sidebar-ease);
@@ -5492,10 +5497,21 @@ body,
 }
 
 :root[data-theme='dark'] .auth-status small,
-:root[data-theme='dark'] .auth-button,
 :root[data-theme='dark'] .management-route-header > nav a:hover,
 :root[data-theme='dark'] .management-mobile-nav a:hover {
   color: var(--accent);
+}
+
+:root[data-theme='dark'] .auth-button {
+  border-color: var(--line);
+  background: var(--surface-subtle);
+  color: var(--accent);
+}
+
+:root[data-theme='dark'] .auth-button:hover:not(:disabled) {
+  border-color: #3f6d55;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 :root[data-theme='dark'] .management-route-header > nav,
@@ -5691,9 +5707,7 @@ select {
   cursor: pointer;
   transition:
     border-color 150ms ease,
-    background-color 150ms ease,
-    color 150ms ease,
-    box-shadow 150ms ease;
+    background-color 150ms ease;
 }
 
 select option,
@@ -5729,31 +5743,49 @@ select:disabled {
   .report-period-select select,
   .identity-user-form-grid select,
   .identity-users-table select {
-    display: inline-flex;
+    display: flex;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    overflow: hidden;
     background-image: none;
     padding-right: 11px;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .identity-users-table select {
+    display: inline-flex;
+    min-width: 138px;
   }
 
   .transaction-filter-field select {
     display: flex;
     width: 100%;
+    height: 100%;
     padding: 0 10px;
+  }
+
+  select:focus-visible {
+    outline-offset: 0;
   }
 
   select::picker-icon {
     content: '';
+    display: block;
     width: 14px;
     height: 14px;
-    flex: 0 0 auto;
+    flex: 0 0 14px;
     margin-left: auto;
     background-image: var(--select-chevron);
     background-repeat: no-repeat;
     background-position: center;
     background-size: 14px 14px;
-    transition: transform 180ms var(--sidebar-ease);
+    transform-origin: center;
+    transition: transform 160ms var(--sidebar-ease);
   }
 
   select:open::picker-icon {
@@ -5761,13 +5793,19 @@ select:disabled {
   }
 
   select::picker(select) {
-    margin-top: 6px;
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    max-height: 260px;
+    margin: 4px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--line);
     border-radius: 11px;
     background-color: var(--surface);
     padding: 4px;
     color: var(--foreground);
     box-shadow: 0 12px 30px rgb(10 24 16 / 14%);
+    transition: none;
   }
 
   :root[data-theme='dark'] select::picker(select) {
@@ -5785,13 +5823,19 @@ select:disabled {
     padding: 8px 10px;
     color: var(--foreground);
     font-size: 12px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
     cursor: pointer;
-    transition:
-      background-color 120ms ease,
-      color 120ms ease;
+    transition: none;
   }
 
   select option::checkmark {
+    display: inline-flex;
+    width: 14px;
+    flex: 0 0 14px;
+    align-items: center;
+    justify-content: center;
     order: 1;
     margin-left: auto;
     color: var(--accent);
@@ -5800,25 +5844,29 @@ select:disabled {
   }
 
   select option:hover,
-  select option:focus-visible {
+  select option:focus-visible,
+  :root[data-theme='dark'] select option:hover,
+  :root[data-theme='dark'] select option:focus-visible {
     background-color: var(--accent-soft);
     color: var(--accent-strong);
     outline: none;
   }
 
-  select option:checked {
+  select option:checked,
+  :root[data-theme='dark'] select option:checked {
     background-color: var(--accent-hover);
     color: var(--accent-strong);
-    font-weight: 600;
   }
 
-  select option:disabled {
+  select option:disabled,
+  :root[data-theme='dark'] select option:disabled {
     color: var(--text-muted);
     opacity: 0.65;
     cursor: not-allowed;
   }
 
-  select option:disabled:hover {
+  select option:disabled:hover,
+  :root[data-theme='dark'] select option:disabled:hover {
     background-color: transparent;
     color: var(--text-muted);
   }
