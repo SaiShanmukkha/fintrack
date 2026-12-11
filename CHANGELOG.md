@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.7.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.6.0...fintrack-v0.7.0) (2026-12-11)
+
+
+### Features
+
+* **ui:** move settings to sidebar, animate collapse, and polish transaction filters ([#20](https://github.com/SaiShanmukkha/fintrack/issues/20)) ([4eb9a85](https://github.com/SaiShanmukkha/fintrack/commit/4eb9a850bb76f660339cf5a8a585bab0e21f83cf))
+
 ## [0.6.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.5.0...fintrack-v0.6.0) (2026-12-11)
 
 
