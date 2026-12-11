@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.6.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.5.0...fintrack-v0.6.0) (2026-12-11)
+
+
+### Features
+
+* **ui:** personalize dashboard and add settings ([#18](https://github.com/SaiShanmukkha/fintrack/issues/18)) ([9b929e0](https://github.com/SaiShanmukkha/fintrack/commit/9b929e0bf52d65f0e2074acff359377beb5afac1))
+
 ## [0.5.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.4.0...fintrack-v0.5.0) (2026-12-08)
 
 
