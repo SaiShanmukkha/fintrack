@@ -32,6 +32,37 @@ test('home page hydrates without browser errors', async ({ page }) => {
   expect(browserErrors).toEqual([]);
 });
 
+test('sidebar stays within a short viewport and scrolls its own content', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.goto('/transactions');
+  await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toBeVisible();
+
+  const sidebar = page.locator('.sidebar');
+  expect(await sidebar.evaluate((element) => element.getBoundingClientRect().height)).toBe(480);
+  expect(await sidebar.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+    true,
+  );
+  await sidebar.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  expect(await sidebar.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+});
+
+test('transaction search keeps advanced filters out of the way until requested', async ({
+  page,
+}) => {
+  await page.goto('/transactions');
+  await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toBeVisible();
+
+  const toggle = page.getByRole('button', { name: /filters/i });
+  const typeFilter = page.getByRole('combobox', { name: 'Filter by transaction type' });
+  await expect(typeFilter).toBeHidden();
+  await toggle.click();
+  await expect(typeFilter).toBeVisible();
+  await typeFilter.selectOption('expense');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.transaction-filter-count')).toHaveText('1');
+});
+
 test('balance visibility can be toggled without changing the dashboard layout', async ({
   page,
 }) => {

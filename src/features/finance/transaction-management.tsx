@@ -46,6 +46,7 @@ export function TransactionManagement() {
   const [transactionDate, setTransactionDate] = useState('');
   const [draftFilters, setDraftFilters] = useState<FilterDraft>(emptyFilters);
   const [activeFilters, setActiveFilters] = useState<FilterDraft>(emptyFilters);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const idempotencyKey = useRef<string | null>(null);
@@ -57,6 +58,12 @@ export function TransactionManagement() {
     [categories, type],
   );
   const sourceAccount = activeAccounts.find((account) => account.id === sourceAccountId);
+  const activeFilterCount = [
+    activeFilters.type,
+    activeFilters.accountId,
+    activeFilters.from,
+    activeFilters.to,
+  ].filter(Boolean).length;
   const destinationAccounts = activeAccounts.filter(
     (account) => account.id !== sourceAccountId && account.currency === sourceAccount?.currency,
   );
@@ -184,6 +191,7 @@ export function TransactionManagement() {
     event.preventDefault();
     setPage(1);
     setActiveFilters({ ...draftFilters });
+    setFiltersExpanded(false);
   }
 
   function startRefund(transaction: TransactionRecord) {
@@ -477,69 +485,92 @@ export function TransactionManagement() {
           </div>
         </div>
         <form className="transaction-filters panel" onSubmit={applyFilters}>
-          <label className="transaction-search-field">
-            <DashboardIcon name="search" size={16} />
-            <input
-              value={draftFilters.query}
-              onChange={(event) => setDraftFilters({ ...draftFilters, query: event.target.value })}
-              maxLength={80}
-              placeholder="Search descriptions and notes"
-              aria-label="Search transactions"
-            />
-          </label>
-          <label className="transaction-filter-field">
-            <span className="sr-only">Type</span>
-            <select
-              aria-label="Filter by transaction type"
-              value={draftFilters.type}
-              onChange={(event) => setDraftFilters({ ...draftFilters, type: event.target.value })}
+          <div className="transaction-filter-toolbar">
+            <label className="transaction-search-field">
+              <DashboardIcon name="search" size={16} />
+              <input
+                value={draftFilters.query}
+                onChange={(event) =>
+                  setDraftFilters({ ...draftFilters, query: event.target.value })
+                }
+                maxLength={80}
+                placeholder="Search descriptions and notes"
+                aria-label="Search transactions"
+              />
+            </label>
+            <button
+              className="filter-button transaction-filter-toggle"
+              type="button"
+              aria-expanded={filtersExpanded}
+              aria-controls="transaction-advanced-filters"
+              onClick={() => setFiltersExpanded((expanded) => !expanded)}
             >
-              <option value="">All types</option>
-              <option value="income">Income</option>
-              <option value="expense">Expenses</option>
-              <option value="transfer">Transfers</option>
-              <option value="refund">Refunds</option>
-              <option value="loan-payment">Loan payments</option>
-            </select>
-          </label>
-          <label className="transaction-filter-field">
-            <span className="sr-only">Account</span>
-            <select
-              aria-label="Filter by account"
-              value={draftFilters.accountId}
-              onChange={(event) =>
-                setDraftFilters({ ...draftFilters, accountId: event.target.value })
-              }
-            >
-              <option value="">All accounts</option>
-              {activeAccounts.map((account) => (
-                <option value={account.id} key={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="transaction-filter-field date-filter-field">
-            <span className="sr-only">From date</span>
-            <input
-              type="date"
-              aria-label="From date"
-              value={draftFilters.from}
-              onChange={(event) => setDraftFilters({ ...draftFilters, from: event.target.value })}
-            />
-          </label>
-          <label className="transaction-filter-field date-filter-field">
-            <span className="sr-only">To date</span>
-            <input
-              type="date"
-              aria-label="To date"
-              value={draftFilters.to}
-              onChange={(event) => setDraftFilters({ ...draftFilters, to: event.target.value })}
-            />
-          </label>
-          <button className="filter-button transaction-apply-filter" type="submit">
-            Apply filters
-          </button>
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="transaction-filter-count">{activeFilterCount}</span>
+              )}
+              <DashboardIcon name="chevron-down" size={15} />
+            </button>
+            <button className="primary-button transaction-search-submit" type="submit">
+              Search
+            </button>
+          </div>
+          <div
+            className="transaction-advanced-filters"
+            id="transaction-advanced-filters"
+            hidden={!filtersExpanded}
+          >
+            <label className="transaction-filter-field">
+              <span className="sr-only">Type</span>
+              <select
+                aria-label="Filter by transaction type"
+                value={draftFilters.type}
+                onChange={(event) => setDraftFilters({ ...draftFilters, type: event.target.value })}
+              >
+                <option value="">All types</option>
+                <option value="income">Income</option>
+                <option value="expense">Expenses</option>
+                <option value="transfer">Transfers</option>
+                <option value="refund">Refunds</option>
+                <option value="loan-payment">Loan payments</option>
+              </select>
+            </label>
+            <label className="transaction-filter-field">
+              <span className="sr-only">Account</span>
+              <select
+                aria-label="Filter by account"
+                value={draftFilters.accountId}
+                onChange={(event) =>
+                  setDraftFilters({ ...draftFilters, accountId: event.target.value })
+                }
+              >
+                <option value="">All accounts</option>
+                {activeAccounts.map((account) => (
+                  <option value={account.id} key={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="transaction-filter-field date-filter-field">
+              <span className="sr-only">From date</span>
+              <input
+                type="date"
+                aria-label="From date"
+                value={draftFilters.from}
+                onChange={(event) => setDraftFilters({ ...draftFilters, from: event.target.value })}
+              />
+            </label>
+            <label className="transaction-filter-field date-filter-field">
+              <span className="sr-only">To date</span>
+              <input
+                type="date"
+                aria-label="To date"
+                value={draftFilters.to}
+                onChange={(event) => setDraftFilters({ ...draftFilters, to: event.target.value })}
+              />
+            </label>
+          </div>
         </form>
 
         {isLoading ? (

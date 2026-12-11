@@ -70,11 +70,14 @@ input:focus-visible {
   inset: 0 auto 0 0;
   display: flex;
   width: 252px;
+  height: 100vh;
+  height: 100dvh;
   flex-direction: column;
   border-right: 1px solid var(--line);
   background: var(--surface);
   padding: 26px 16px 17px;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
 }
 
@@ -5300,4 +5303,94 @@ body,
   border-color: var(--line);
   background: var(--accent-soft);
   color: var(--accent-strong);
+}
+
+.transaction-filters {
+  display: block;
+  padding: 12px;
+}
+
+.transaction-filter-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+}
+
+.transaction-filter-toolbar .transaction-search-field {
+  grid-column: auto;
+  height: 40px;
+}
+
+.transaction-filter-toggle,
+.transaction-search-submit {
+  height: 40px;
+  white-space: nowrap;
+}
+
+.transaction-filter-toggle {
+  color: var(--text-secondary);
+}
+
+.transaction-filter-count {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.transaction-advanced-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.transaction-advanced-filters[hidden] {
+  display: none;
+}
+
+:root[data-theme='dark'] .transaction-search-field,
+:root[data-theme='dark'] .transaction-filter-field {
+  border-color: var(--line);
+  background: var(--field-background);
+}
+
+:root[data-theme='dark'] .transaction-search-field input,
+:root[data-theme='dark'] .transaction-filter-field select,
+:root[data-theme='dark'] .transaction-filter-field input {
+  color: var(--foreground);
+}
+
+:root[data-theme='dark'] .transaction-search-field input::placeholder {
+  color: var(--text-muted);
+}
+
+@media (max-width: 760px) {
+  .transaction-advanced-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .transaction-filter-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+
+  .transaction-filters {
+    padding: 9px;
+  }
+
+  .transaction-filter-toggle,
+  .transaction-search-submit {
+    padding-inline: 9px;
+  }
 }
