@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.7.2](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.7.1...fintrack-v0.7.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ui:** theme dark sidebar help icon and replace home public fallback ([#24](https://github.com/SaiShanmukkha/fintrack/issues/24)) ([63d926d](https://github.com/SaiShanmukkha/fintrack/commit/63d926d2d39d2ddb1214adc3a4030991bfeee32a))
+
 ## [0.7.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.7.0...fintrack-v0.7.1) (2026-12-11)
 
 
