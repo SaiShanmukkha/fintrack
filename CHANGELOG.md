@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.7.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.7.0...fintrack-v0.7.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ui:** fix dark reload flicker, sign out hover, select jitter, and refresh README ([#22](https://github.com/SaiShanmukkha/fintrack/issues/22)) ([ba135e2](https://github.com/SaiShanmukkha/fintrack/commit/ba135e2c42e9f238aca5f3934b7eee14da91a3cf))
+
 ## [0.7.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.6.0...fintrack-v0.7.0) (2026-12-11)
 
 
