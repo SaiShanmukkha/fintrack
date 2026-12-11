@@ -64,6 +64,8 @@ test('transaction search keeps advanced filters out of the way until requested',
   await expect(typeFilter).toBeHidden();
   await toggle.click();
   await expect(typeFilter).toBeVisible();
+  await expect(page.locator('.transaction-filter-label', { hasText: 'From date' })).toBeVisible();
+  await expect(page.locator('.transaction-filter-label', { hasText: 'To date' })).toBeVisible();
   await typeFilter.selectOption('expense');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -84,19 +86,18 @@ test('balance visibility can be toggled without changing the dashboard layout', 
   await expect(balance).toHaveText('No accounts yet');
 });
 
-test('settings stays in the top navigation and saves the dashboard privacy preference', async ({
+test('settings sits last in the sidebar navigation and saves the dashboard privacy preference', async ({
   page,
 }) => {
   await page.goto('/');
   await waitForDashboardToLoad(page);
-  await page.getByRole('link', { name: 'Settings' }).click();
+
+  const sidebarNav = page.getByRole('navigation', { name: 'Finance sections' });
+  await expect(page.locator('.topbar').getByRole('link', { name: 'Settings' })).toHaveCount(0);
+  await expect(sidebarNav.getByRole('link').last()).toHaveAccessibleName('Settings');
+  await sidebarNav.getByRole('link', { name: 'Settings' }).click();
 
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Finance sections' })
-      .getByRole('link', { name: 'Settings' }),
-  ).toHaveCount(0);
 
   const hideAmounts = page.getByRole('switch', { name: 'Hide amounts on the overview' });
   await expect(hideAmounts).not.toBeChecked();
