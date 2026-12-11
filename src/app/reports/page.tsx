@@ -1,17 +1,15 @@
 import type { Metadata } from 'next';
-import { FinanceShell } from '@/components/finance-shell';
 import { ReportManagement } from '@/features/finance/report-management';
-import { requireFinancePageAccess } from '@/features/finance/page-access';
+import { FinancePage } from '@/features/finance/finance-page';
 
 export const metadata: Metadata = {
   title: 'Reports | FinTrack',
   robots: { index: false, follow: false },
 };
-export default async function ReportsPage() {
-  await requireFinancePageAccess();
+export default function ReportsPage() {
   return (
-    <FinanceShell>
+    <FinancePage>
       <ReportManagement />
-    </FinanceShell>
+    </FinancePage>
   );
 }

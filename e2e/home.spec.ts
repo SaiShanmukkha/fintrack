@@ -18,7 +18,7 @@ test('home page renders and remains usable on a narrow viewport', async ({ page 
   await waitForDashboardToLoad(page);
   await expect(page.getByRole('navigation', { name: 'Mobile finance navigation' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
-  await expect(page.getByText('SAMPLE DASHBOARD')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start with one small step' })).toBeVisible();
   await expect(page.locator('body')).toBeVisible();
 });
 
@@ -29,11 +29,34 @@ test('balance visibility can be toggled without changing the dashboard layout', 
   await waitForDashboardToLoad(page);
 
   const balance = page.locator('.balance-amount');
-  await expect(balance).toContainText('$18,420.50');
+  await expect(balance).toHaveText('No accounts yet');
   await page.getByRole('button', { name: 'Hide balances' }).click();
   await expect(balance).toHaveText('Hidden');
   await page.getByRole('button', { name: 'Show balances' }).click();
-  await expect(balance).toContainText('$18,420.50');
+  await expect(balance).toHaveText('No accounts yet');
+});
+
+test('settings stays in the top navigation and saves the dashboard privacy preference', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Finance sections' })
+      .getByRole('link', { name: 'Settings' }),
+  ).toHaveCount(0);
+
+  const hideAmounts = page.getByRole('switch', { name: 'Hide amounts on the overview' });
+  await expect(hideAmounts).not.toBeChecked();
+  await hideAmounts.check();
+
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+  await expect(page.locator('.balance-amount')).toHaveText('Hidden');
 });
 
 test('an account can be added and archived', async ({ page }) => {

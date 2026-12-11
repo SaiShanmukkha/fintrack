@@ -80,18 +80,8 @@ export function FinanceSidebar() {
         </button>
       </div>
 
-      <div className="workspace-switcher" title={collapsed ? 'Personal workspace' : undefined}>
-        <span className="workspace-avatar">P</span>
-        <span className="workspace-copy">
-          <strong>Personal workspace</strong>
-          <small>Private to your account</small>
-        </span>
-        <DashboardIcon name="chevron-down" size={16} />
-      </div>
-
       <nav className="primary-nav" aria-label="Finance sections">
         <SidebarItems compact={collapsed} />
-        <p className="nav-caption nav-caption-spaced">PREFERENCES</p>
       </nav>
 
       <div className="sidebar-bottom">
