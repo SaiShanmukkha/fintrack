@@ -66,10 +66,26 @@ test('transaction search keeps advanced filters out of the way until requested',
   await expect(typeFilter).toBeVisible();
   await expect(page.locator('.transaction-filter-label', { hasText: 'From date' })).toBeVisible();
   await expect(page.locator('.transaction-filter-label', { hasText: 'To date' })).toBeVisible();
+  const boxBefore = await typeFilter.boundingBox();
   await typeFilter.selectOption('expense');
+  const boxAfter = await typeFilter.boundingBox();
+  expect(boxAfter).toEqual(boxBefore);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.transaction-filter-count')).toHaveText('1');
+});
+
+test('dark theme applies before first paint on reload without light-to-dark transition', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+  await page.getByRole('button', { name: /switch to dark mode/i }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme-transition', 'true');
 });
 
 test('balance visibility can be toggled without changing the dashboard layout', async ({

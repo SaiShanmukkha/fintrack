@@ -1,114 +1,178 @@
-# FinTrack
+<div align="center">
+  <img src="public/brand-mark.webp" alt="FinTrack" width="72" height="72" />
+  <h1>FinTrack</h1>
+  <p><strong>Personal finance, in focus.</strong></p>
+  <p>
+    A calm, privacy-first personal finance tracker built for exact accounting, multi-currency clarity,
+    and real-world money workflows — accounts, categories, ledger transactions, linked refunds,
+    recurring schedules, loan amortization, and analytics.
+  </p>
 
-FinTrack is a personal finance tracker being built feature by feature. The engineering roadmap is in
-[docs/plan.md](docs/plan.md). It currently supports owner-scoped accounts, categories, transactions,
-refunds, recurring schedules, loans, reports, and Keycloak-backed admin/viewer access.
+  <p>
+    <a href="https://github.com/SaiShanmukkha/fintrack/actions/workflows/ci.yml">
+      <img src="https://github.com/SaiShanmukkha/fintrack/actions/workflows/ci.yml/badge.svg" alt="CI" />
+    </a>
+    <a href="https://github.com/SaiShanmukkha/fintrack/releases">
+      <img src="https://img.shields.io/badge/version-0.6.0-14805e?style=flat" alt="Version 0.6.0" />
+    </a>
+    <img src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+    <img src="https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white" alt="React 19" />
+    <img src="https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript&logoColor=white" alt="TypeScript 6" />
+    <img src="https://img.shields.io/badge/MongoDB-Replica%20Set-00684a?logo=mongodb&logoColor=white" alt="MongoDB" />
+    <img src="https://img.shields.io/badge/Keycloak-OIDC%20%2B%20PKCE-4d4d4d?logo=keycloak&logoColor=white" alt="Keycloak" />
+  </p>
+</div>
 
-## Requirements
+---
 
-- Node.js 24 (see `.nvmrc`)
-- npm 10 or newer
-- Docker with the Compose plugin for local MongoDB, Keycloak, its separate PostgreSQL database,
-  and object storage
+## Why FinTrack?
 
-## Local development
+Most finance trackers either blur currencies together, rely on floating-point math, or lock your ledger inside a third-party cloud. FinTrack is designed from the ground up as a **long-lived, self-hostable modular monolith**:
+
+- **Exact minor-unit accounting** — Every monetary amount is stored in integer minor units with explicit currency codes. No binary floating-point drift.
+- **Strict multi-currency isolation** — USD, EUR, GBP, INR, CAD, JPY, and more stay cleanly separated in balances, summaries, and reports with zero silent FX assumptions.
+- **Explicit financial corrections** — Refunds link back to their original expense and reduce category spending automatically; transfers move funds between same-currency accounts without distorting income or spending.
+- **Principal vs. interest loan clarity** — Track fixed-APR estimates or statement-based manual interest splits while keeping cash account balances synchronized.
+- **Zero-trust server enforcement** — Keycloak OIDC (Authorization Code + PKCE) handles identity, while every API route enforces owner scoping and `fintrack-admin` / `fintrack-viewer` capabilities server-side.
+- **Calm, responsive experience** — Light and dark themes with zero-flicker reload, collapsible animated sidebar, overview privacy mode (`Hide amounts`), and full mobile navigation.
+
+---
+
+## What's Inside
+
+| Module                        | Capabilities                                                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Overview Dashboard**        | Personalized monthly summary, net worth by currency, spending breakdown, recent activity, upcoming bills, and privacy toggle   |
+| **Accounts**                  | Checking, savings, cash, credit cards, and investments with opening balances, live ledger balances, and archive/restore toggle |
+| **Categories**                | Curated income & expense defaults plus custom icons, colors, inline editing, and archive/restore toggle                        |
+| **Transactions & Refunds**    | Income, expenses, same-currency transfers, linked partial/full refunds, idempotency keys, search, and collapsible filters      |
+| **Recurring Schedules**       | Weekly, biweekly, monthly, quarterly, and yearly schedules with manual one-click recording and pause/resume controls           |
+| **Loans**                     | Fixed-APR or statement-based interest tracking, payoff progress bars, payment history, and automatic cash account deductions   |
+| **Reports & Analytics**       | Multi-currency cash-flow tables, net spending by category (net of refunds), income sources, and flexible reporting periods     |
+| **Settings & Identity Admin** | Local theme & balance-privacy preferences plus a separate least-privilege `/admin` console for Keycloak user provisioning      |
+
+---
+
+## Architecture at a Glance
+
+```mermaid
+flowchart LR
+  User["Browser (Next.js App Router)"] --> App["FinTrack Web & API<br/>Next.js 16 · Auth.js v5 · RBAC"]
+  App --> Mongo["MongoDB Replica Set<br/>Transactions & Ordered Migrations"]
+  App --> KC["Keycloak OIDC (PKCE)<br/>fintrack-admin / fintrack-viewer"]
+  KC --> PG["PostgreSQL<br/>Keycloak Store"]
+  App -. "S3-compatible interface" .-> S3["Local Object Storage<br/>(MinIO Dev Target)"]
+  App --> Obs["Structured Logs & Traces<br/>Pino (Redacted) · OpenTelemetry"]
+```
+
+---
+
+## Tech Stack
+
+| Layer               | Technology                                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| **Framework & UI**  | Next.js 16.5 (App Router, Turbopack, Cache Components, React Compiler), React 19, Tailwind CSS v4   |
+| **Language**        | TypeScript 6 (strict mode)                                                                          |
+| **Database**        | MongoDB 7 (single-node replica set for ACID multi-document transactions + ordered migration ledger) |
+| **Identity & Auth** | Keycloak + Auth.js v5 (confidential server-side OIDC client with PKCE & separate admin client)      |
+| **Testing**         | Vitest (unit + MongoDB integration) & Playwright (end-to-end Chromium suite)                        |
+| **Observability**   | Pino structured JSON logging with sensitive-field redaction & OpenTelemetry API                     |
+| **Delivery**        | GitHub Actions CI, SonarQube Cloud, Dependabot, Release Please, and standalone Docker builds        |
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **Node.js 24+** (see [`.nvmrc`](.nvmrc)) & **npm 10+**
+- **Docker** with the Compose plugin
+
+### 1. Install & configure environment
 
 ```sh
 npm ci
 cp .env.example .env
 cp .env.local.example .env.local
+```
+
+> [!IMPORTANT]
+> Compose reads `.env` and Next.js reads `.env.local` (both are git-ignored). Replace all example credentials before starting services, never reuse local secrets in deployed environments, and keep `FINTRACK_WEB_CLIENT_SECRET` (`.env`) identical to `AUTH_KEYCLOAK_SECRET` (`.env.local`).
+
+### 2. Start local infrastructure & run the app
+
+```sh
 docker compose up -d
 npm run dev
 ```
 
-Compose reads the root `.env`; Next.js reads `.env.local`. Both real files are ignored by Git. The
-example values are for disposable local development; replace them before starting services and never
-reuse them for a deployed environment. Keep `FINTRACK_WEB_CLIENT_SECRET` in `.env` and
-`AUTH_KEYCLOAK_SECRET` in `.env.local` identical. The services bind to loopback only.
-MongoDB runs as a one-member replica set so transaction-dependent features can be developed locally.
-The integration suite connects through the MongoDB driver and verifies migrations, repositories, and
-transaction behavior against an elected primary.
+All local containers bind strictly to loopback (`127.0.0.1`):
 
-| Service                          | Local address                                                             |
-| -------------------------------- | ------------------------------------------------------------------------- |
-| App                              | http://localhost:3000                                                     |
-| Keycloak admin                   | http://localhost:8080                                                     |
-| MongoDB                          | `mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true` |
-| S3-compatible object storage API | http://localhost:9000                                                     |
-| Object storage console           | http://localhost:9001                                                     |
+| Service                    | Local Address                                                             | Notes                                                  |
+| -------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
+| **FinTrack App**           | http://localhost:3000                                                     | Next.js dev server                                     |
+| **Keycloak Admin**         | http://localhost:8080                                                     | Seeded `fintrack` realm (console login: `local-admin`) |
+| **MongoDB**                | `mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true` | 1-member replica set                                   |
+| **Object Storage API**     | http://localhost:9000                                                     | S3-compatible local dev endpoint                       |
+| **Object Storage Console** | http://localhost:9001                                                     | Local bucket browser                                   |
 
-Compose gives Keycloak its own PostgreSQL database and imports
-[`fintrack-realm.json`](docker/keycloak/realm/fintrack-realm.json) on first startup. The realm has a
-confidential server-side OIDC client with PKCE, an API audience, and two application roles. Use `dev-admin` and
-`dev-viewer` to sign into the FinTrack realm; their local passwords are set by
-`FINTRACK_ADMIN_PASSWORD` and `FINTRACK_VIEWER_PASSWORD` in `.env`. The separate `local-admin` account
-is only for the Keycloak administration console and is not an application user. Set `AUTH_SECRET`,
-`AUTH_KEYCLOAK_ID`, `AUTH_KEYCLOAK_SECRET`, and `AUTH_KEYCLOAK_ISSUER` in `.env.local`; the example
-file includes local values. Sign in through the app with either seeded user. Admins can manage
-finance records; viewers have read-only access. The server enforces these permissions on every API.
+### 3. Sign in locally
 
-Keycloak imports a realm only when that realm does not already exist. If you are upgrading an
-existing local setup from the older public web client, the new confidential client settings will not
-apply automatically. To recreate the disposable local realm, stop Compose and remove only the
-`fintrack_keycloak-postgres-data` volume; this deletes local Keycloak users and settings. See
-[the identity and observability guide](docs/identity-and-observability.md) for the role boundary,
-server-side authorization rules, and logging fields.
+On first startup, Keycloak imports [`docker/keycloak/realm/fintrack-realm.json`](docker/keycloak/realm/fintrack-realm.json) with two application accounts (passwords configured via `FINTRACK_ADMIN_PASSWORD` and `FINTRACK_VIEWER_PASSWORD` in `.env`):
 
-Finance records persist in MongoDB under the authenticated Keycloak subject. Ordered migrations
-create and evolve collections; migrations do not rewrite financial records implicitly. Shared
-accounts and account-specific memberships are not implemented yet, so each global role applies only
-to the signed-in user's own data. Records created by the former local development identity are not
-automatically reassigned to a Keycloak user; they remain in MongoDB but are outside the new user's
-scope until deliberately migrated. See [the finance data model](docs/finance-data-model.md).
+- **`dev-admin`** (`fintrack-admin`) — full read/write access to their own finance workspace.
+- **`dev-viewer`** (`fintrack-viewer`) — read-only access enforced by every server API.
 
-MinIO Community Edition is included only as a pinned local S3-compatibility target. The upstream
-[repository is archived](https://github.com/minio/minio), and its published container image is no
-longer anonymously pullable. Compose builds the pinned community release from source using the
-upstream-recommended `go install` method; the initial build needs internet access and Go dependencies.
-This community release is not maintained, so it is not a production recommendation. Keep the
-application storage interface S3-compatible and choose a maintained server before storing valuable
-documents.
+Stop services anytime with `docker compose down` (add `-v` only if you want to wipe local volumes).
 
-Stop local services with `docker compose down`. Add `-v` only when you intend to delete local
-MongoDB, Keycloak/PostgreSQL, and object-storage data.
+<details>
+<summary><strong>Operational notes: Keycloak realm upgrades &amp; local MinIO storage</strong></summary>
 
-## Quality checks
+- **Recreating the local Keycloak realm:** Keycloak imports a realm only when it does not already exist. If upgrading from an older local realm configuration, stop Compose and remove only the `fintrack_keycloak-postgres-data` volume (this deletes local Keycloak users and settings).
+- **Owner scoping:** Finance records are scoped to the authenticated Keycloak subject. Shared accounts and per-account memberships are planned future work.
+- **MinIO dev container:** MinIO Community Edition is included strictly as a pinned local S3-compatibility target built from source (`go install`) because its upstream [repository is archived](https://github.com/minio/minio) and no longer maintained. Choose a maintained S3-compatible provider for production deployments.
+
+</details>
+
+---
+
+## Quality Checks & Testing
+
+Run the full local quality suite:
 
 ```sh
-npm run lint
-npm run typecheck
-npm run format:check
-npm run test:unit
-npm run test:e2e:install
-npm run test:e2e
-npm run build
+npm run check          # lint + typecheck + format:check + unit tests
+npm run build          # production Next.js build
+npm run test:e2e:install && npm run test:e2e
 ```
 
-Run the integration suite after starting Compose. In PowerShell, set its database URL first:
+Run MongoDB integration tests (requires Compose running):
 
 ```powershell
+# PowerShell
 $env:MONGODB_URI = 'mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true'
 npm run test:integration
 ```
 
-In bash or zsh, use `MONGODB_URI='mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true' npm run test:integration`.
+```sh
+# bash / zsh
+MONGODB_URI='mongodb://127.0.0.1:27017/fintrack?replicaSet=rs0&directConnection=true' npm run test:integration
+```
 
-Husky runs lint-staged and Conventional Commit validation locally. GitHub Actions repeats the
-authoritative checks on pull requests, including a production build, MongoDB readiness, browser
-smoke coverage, dependency audit, and container build.
+Husky runs `lint-staged` and Conventional Commit checks locally; GitHub Actions independently enforces lint, typecheck, formatting, unit coverage, MongoDB integration tests, dependency audit, Playwright E2E, container builds, and SonarQube Cloud quality gates on every PR.
 
-## Pull requests and releases
+---
 
-Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, and `feat!:` for breaking
-changes). Release Please opens or updates a release PR after qualifying commits reach `main`. Merging
-that PR updates `CHANGELOG.md`, versions the package, creates the GitHub release, and publishes
-version, commit-SHA, and `latest` Docker Hub tags when `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`
-repository secrets are configured. Those secrets also enable Docker Scout CVE scanning; without them,
-CI still builds the image but skips the Scout scan and publishing. Create the `fintrack` repository as
-public in Docker Hub before the first release image is published.
+## Contributing & Releases
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR workflow and
-[docs/branch-protection.md](docs/branch-protection.md) for main-branch rules.
+- Use **Conventional Commits** (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, and `feat!:` for breaking changes).
+- **Release Please** automatically maintains release PRs, `CHANGELOG.md`, version bumps, GitHub Releases, and Docker Hub tags (`version`, commit SHA, and `latest`) plus Docker Scout CVE scanning when `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets are configured.
 
-The first finance data model, migration policy, and current authentication boundary are documented
-in [docs/finance-data-model.md](docs/finance-data-model.md).
+### Documentation
+
+- [Engineering Roadmap & Plan](docs/plan.md)
+- [Finance Data Model & Migration Policy](docs/finance-data-model.md)
+- [Identity, RBAC & Observability Guide](docs/identity-and-observability.md)
+- [Branch Protection Rules](docs/branch-protection.md)
+- [Contributing Guide](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)

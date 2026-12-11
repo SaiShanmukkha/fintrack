@@ -28,9 +28,15 @@ export function ThemeToggle() {
 
   function toggleTheme() {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = nextTheme;
+    const root = document.documentElement;
+    root.dataset.themeTransition = 'true';
+    root.dataset.theme = nextTheme;
+    root.style.colorScheme = nextTheme;
     localStorage.setItem('fintrack-theme', nextTheme);
     window.dispatchEvent(new Event('fintrack-theme-change'));
+    window.setTimeout(() => {
+      delete root.dataset.themeTransition;
+    }, 220);
   }
 
   return (
