@@ -22,6 +22,16 @@ test('home page renders and remains usable on a narrow viewport', async ({ page 
   await expect(page.locator('body')).toBeVisible();
 });
 
+test('home page hydrates without browser errors', async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on('pageerror', (error) => browserErrors.push(error.message));
+
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+
+  expect(browserErrors).toEqual([]);
+});
+
 test('balance visibility can be toggled without changing the dashboard layout', async ({
   page,
 }) => {

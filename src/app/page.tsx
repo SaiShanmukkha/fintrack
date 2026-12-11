@@ -30,7 +30,13 @@ function hasCiTestSession(): boolean {
 }
 
 export default function Home() {
-  if (hasCiTestSession()) return <Dashboard />;
+  if (hasCiTestSession()) {
+    return (
+      <Suspense fallback={<PublicHome />}>
+        <Dashboard />
+      </Suspense>
+    );
+  }
   if (!isFinanceAuthConfigured()) return <PublicHome />;
 
   return (

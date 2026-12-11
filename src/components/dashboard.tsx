@@ -162,7 +162,7 @@ export function Dashboard() {
   return (
     <FinanceShell>
       <div className="dashboard-content">
-        <main className="dashboard-main" id="overview">
+        <div className="dashboard-main" id="overview">
           <section className="page-heading">
             <div>
               <p className="eyebrow">YOUR FINANCES</p>
@@ -516,7 +516,7 @@ export function Dashboard() {
               </p>
             </>
           ) : null}
-        </main>
+        </div>
       </div>
     </FinanceShell>
   );

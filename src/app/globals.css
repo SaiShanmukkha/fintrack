@@ -4643,6 +4643,17 @@ body,
 :root[data-theme='dark'] .topbar {
   background-color: rgb(16 23 19 / 94%);
 }
+:root[data-theme='dark'] .mobile-nav {
+  border-color: var(--line);
+  background: rgb(16 23 19 / 96%);
+}
+:root[data-theme='dark'] .mobile-nav-item {
+  color: var(--muted);
+}
+:root[data-theme='dark'] .mobile-nav-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
 :root[data-theme='dark'] .topbar-settings:hover,
 :root[data-theme='dark'] .topbar-settings.is-active {
   border-color: #315745;
