@@ -62,7 +62,8 @@ test('settings stays in the top navigation and saves the dashboard privacy prefe
 
   const hideAmounts = page.getByRole('switch', { name: 'Hide amounts on the overview' });
   await expect(hideAmounts).not.toBeChecked();
-  await hideAmounts.check();
+  await page.locator('.settings-switch').click();
+  await expect(hideAmounts).toBeChecked();
 
   await page.goto('/');
   await waitForDashboardToLoad(page);
