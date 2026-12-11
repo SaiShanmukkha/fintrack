@@ -12,6 +12,12 @@ import {
   recurringCadences,
   recurringTypes,
   transactionTypes,
+  loanInterestMethods,
+  loanTypes,
+  type CreateLoanInput,
+  type CreateLoanPaymentInput,
+  type LoanInterestMethod,
+  type LoanType,
   type ManualTransactionType,
   type TransactionFilters,
   type TransactionType,
@@ -163,6 +169,113 @@ export function parsePositiveMoneyInput(value: unknown, currency: string): numbe
   const amount = parseMoneyInput(value, currency);
   if (amount <= 0) throw new InputValidationError('Transaction amount must be greater than zero.');
   return amount;
+}
+
+function parseCalendarDate(value: unknown, label: string): Date {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new InputValidationError(`Choose a valid ${label}.`);
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new InputValidationError(`Choose a valid ${label}.`);
+  }
+  return date;
+}
+
+export function parseLoanInput(input: unknown): CreateLoanInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Loan details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  if (typeof value.type !== 'string' || !loanTypes.includes(value.type as LoanType)) {
+    throw new InputValidationError('Choose a valid loan type.');
+  }
+  if (
+    typeof value.interestMethod !== 'string' ||
+    !loanInterestMethods.includes(value.interestMethod as LoanInterestMethod)
+  ) {
+    throw new InputValidationError('Choose an interest calculation method.');
+  }
+  const name = text(value.name, 'Loan name', 80);
+  const lender = text(value.lender, 'Lender', 80);
+  if (!supportedCurrencies.includes(value.currency as (typeof supportedCurrencies)[number])) {
+    throw new InputValidationError('Choose a supported currency.');
+  }
+  const currency = value.currency as string;
+  const principal = text(value.principal, 'Original principal', 20);
+  parsePositiveMoneyInput(principal, currency);
+
+  const annualRatePercent =
+    typeof value.annualRatePercent === 'string' ? value.annualRatePercent.trim() : '';
+  if (value.interestMethod === 'fixed-apr' && !annualRatePercent) {
+    throw new InputValidationError('Enter the annual interest rate for fixed APR tracking.');
+  }
+  if (annualRatePercent && !/^\d{1,4}(\.\d{1,2})?$/.test(annualRatePercent)) {
+    throw new InputValidationError('Enter an annual rate with up to two decimal places.');
+  }
+  const annualRateBasisPoints = annualRatePercent
+    ? Number(annualRatePercent.split('.')[0]) * 100 +
+      Number((annualRatePercent.split('.')[1] ?? '').padEnd(2, '0'))
+    : null;
+  if (annualRateBasisPoints !== null && annualRateBasisPoints > 100_000) {
+    throw new InputValidationError('Annual interest rate must not exceed 1000%.');
+  }
+
+  const rawTerm = value.termMonths === undefined ? '' : String(value.termMonths).trim();
+  const termMonths = rawTerm ? Number(rawTerm) : null;
+  if (
+    (rawTerm && (!Number.isSafeInteger(termMonths) || termMonths! < 1 || termMonths! > 600)) ||
+    (value.interestMethod === 'fixed-apr' && !termMonths)
+  ) {
+    throw new InputValidationError('Enter a loan term between 1 and 600 months.');
+  }
+
+  const originationDate = parseCalendarDate(value.originationDate, 'origination date');
+  const firstPaymentDate = parseCalendarDate(value.firstPaymentDate, 'first payment date');
+  const now = new Date();
+  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (originationDate > todayUtc) {
+    throw new InputValidationError('Origination date cannot be in the future.');
+  }
+  if (firstPaymentDate < originationDate) {
+    throw new InputValidationError('First payment date must be on or after the origination date.');
+  }
+  return {
+    name,
+    lender,
+    type: value.type as LoanType,
+    currency,
+    principal,
+    annualRatePercent,
+    termMonths,
+    interestMethod: value.interestMethod as LoanInterestMethod,
+    originationDate,
+    firstPaymentDate,
+  };
+}
+
+export function parseLoanPaymentInput(input: unknown): CreateLoanPaymentInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Loan payment details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const accountId = objectIdText(value.accountId, 'account');
+  const amount = text(value.amount, 'Payment amount', 20);
+  const interestAmount =
+    typeof value.interestAmount === 'string' && value.interestAmount.trim()
+      ? value.interestAmount.trim()
+      : undefined;
+  const description = text(value.description, 'Description', 120);
+  const notes = typeof value.notes === 'string' ? value.notes.trim() : '';
+  if (notes.length > 500) throw new InputValidationError('Notes must be 500 characters or fewer.');
+  return {
+    accountId,
+    amount,
+    ...(interestAmount ? { interestAmount } : {}),
+    description,
+    notes,
+    transactionDate: parseCalendarDate(value.transactionDate, 'payment date'),
+  };
 }
 
 function objectIdText(value: unknown, label: string): string {
@@ -330,7 +443,7 @@ function filterDate(value: string | null, label: string): Date | undefined {
 export function parseTransactionFilters(params: URLSearchParams): TransactionFilters {
   const typeParam = params.get('type');
   if (typeParam && !transactionTypes.includes(typeParam as TransactionType)) {
-    throw new InputValidationError('Choose income, expense, transfer, or refund.');
+    throw new InputValidationError('Choose income, expense, transfer, refund, or loan payment.');
   }
   const accountParam = params.get('accountId');
   const categoryParam = params.get('categoryId');

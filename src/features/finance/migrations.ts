@@ -1,7 +1,9 @@
 import 'server-only';
 
-import type { Db, Document } from 'mongodb';
+import { ObjectId, type Db, type Document } from 'mongodb';
 import { logger } from '@/lib/logger';
+import { defaultCategories } from './types';
+import { normalizeName } from './validation';
 
 type CollectionSpec = { name: string; validator: Document };
 
@@ -9,6 +11,7 @@ function transactionValidator(
   includeIdempotencyKey: boolean,
   includeRefundFields = false,
   includeRecurringFields = false,
+  includeLoanPaymentFields = false,
 ): Document {
   const required = [
     'ownerId',
@@ -26,6 +29,7 @@ function transactionValidator(
     ...(includeIdempotencyKey ? ['idempotencyKey', 'idempotencyFingerprint'] : []),
     ...(includeRefundFields ? ['refundOfTransactionId', 'refundedMinorUnits'] : []),
     ...(includeRecurringFields ? ['recurringScheduleId', 'recurringDueDate'] : []),
+    ...(includeLoanPaymentFields ? ['loanId', 'principalMinorUnits', 'interestMinorUnits'] : []),
   ];
   return {
     $jsonSchema: {
@@ -34,9 +38,13 @@ function transactionValidator(
       properties: {
         ownerId: { bsonType: 'string', minLength: 1 },
         type: {
-          enum: includeRefundFields
-            ? ['income', 'expense', 'transfer', 'refund']
-            : ['income', 'expense', 'transfer'],
+          enum: [
+            'income',
+            'expense',
+            'transfer',
+            ...(includeRefundFields ? ['refund'] : []),
+            ...(includeLoanPaymentFields ? ['loan-payment'] : []),
+          ],
         },
         ...(includeIdempotencyKey
           ? {
@@ -54,6 +62,13 @@ function transactionValidator(
           ? {
               recurringScheduleId: { bsonType: ['objectId', 'null'] },
               recurringDueDate: { bsonType: ['date', 'null'] },
+            }
+          : {}),
+        ...(includeLoanPaymentFields
+          ? {
+              loanId: { bsonType: ['objectId', 'null'] },
+              principalMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 0 },
+              interestMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 0 },
             }
           : {}),
         accountId: { bsonType: 'objectId' },
@@ -186,7 +201,7 @@ async function applyMigration(
   }
 }
 
-export async function applyFinanceMigrations(db: Db): Promise<void> {
+async function applyMigrations(db: Db): Promise<void> {
   await applyMigration(db, '0001-accounts-and-categories', 1, async () => {
     for (const spec of collections) await ensureCollection(db, spec);
     await db
@@ -554,4 +569,217 @@ export async function applyFinanceMigrations(db: Db): Promise<void> {
       { unique: true, name: 'recurring_owner_idempotency_unique' },
     );
   });
+
+  await applyMigration(db, '0007-loans-and-payment-ledger', 7, async () => {
+    const transactions = db.collection('transactions');
+    await transactions.updateMany(
+      {
+        $or: [
+          { loanId: { $exists: false } },
+          { principalMinorUnits: { $exists: false } },
+          { interestMinorUnits: { $exists: false } },
+        ],
+      },
+      { $set: { loanId: null, principalMinorUnits: 0, interestMinorUnits: 0 } },
+    );
+    await db.command({
+      collMod: 'transactions',
+      validator: transactionValidator(true, true, true, true),
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+    await transactions.createIndex(
+      { ownerId: 1, loanId: 1, transactionDate: -1, _id: -1 },
+      { name: 'transactions_owner_loan_date' },
+    );
+
+    const loanSchema = {
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'lender',
+            'type',
+            'currency',
+            'originalPrincipalMinorUnits',
+            'outstandingPrincipalMinorUnits',
+            'annualRateBasisPoints',
+            'termMonths',
+            'paymentDayOfMonth',
+            'interestMethod',
+            'originationDate',
+            'nextPaymentDate',
+            'status',
+            'idempotencyKey',
+            'idempotencyFingerprint',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            lender: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            type: { enum: ['mortgage', 'auto', 'student', 'personal', 'credit-line', 'other'] },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            originalPrincipalMinorUnits: {
+              bsonType: ['int', 'long', 'double'],
+              minimum: 1,
+            },
+            outstandingPrincipalMinorUnits: {
+              bsonType: ['int', 'long', 'double'],
+              minimum: 0,
+            },
+            annualRateBasisPoints: {
+              bsonType: ['int', 'long', 'double', 'null'],
+              minimum: 0,
+              maximum: 100_000,
+            },
+            termMonths: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1, maximum: 600 },
+            paymentDayOfMonth: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 31 },
+            interestMethod: { enum: ['fixed-apr', 'manual'] },
+            originationDate: { bsonType: 'date' },
+            nextPaymentDate: { bsonType: 'date' },
+            status: { enum: ['active', 'paid-off'] },
+            idempotencyKey: { bsonType: 'string', minLength: 36, maxLength: 36 },
+            idempotencyFingerprint: { bsonType: 'string', minLength: 64, maxLength: 64 },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+      validationLevel: 'strict',
+      validationAction: 'error',
+    };
+    try {
+      await db.createCollection('loans', loanSchema);
+    } catch (error) {
+      if ((error as { code?: number }).code !== 48) throw error;
+      await db.command({ collMod: 'loans', ...loanSchema });
+    }
+    await db
+      .collection('loans')
+      .createIndex(
+        { ownerId: 1, status: 1, updatedAt: -1 },
+        { name: 'loans_owner_status_updated' },
+      );
+    await db
+      .collection('loans')
+      .createIndex(
+        { ownerId: 1, idempotencyKey: 1 },
+        { unique: true, name: 'loans_owner_idempotency_unique' },
+      );
+  });
+
+  await applyMigration(db, '0008-default-category-identifiers', 8, async () => {
+    const categories = db.collection<{
+      _id: import('mongodb').ObjectId;
+      ownerId: string;
+      type: 'income' | 'expense';
+      normalizedName: string;
+      isDefault: boolean;
+      defaultKey?: string;
+    }>('categories');
+    const owners = await categories.distinct('ownerId', { isDefault: true });
+    const defaults = defaultCategories.map((category) => ({
+      ...category,
+      defaultKey: `${category.type}:${normalizeName(category.name)}`,
+      normalizedName: normalizeName(category.name),
+    }));
+
+    for (const ownerId of owners) {
+      if (typeof ownerId !== 'string') continue;
+      const ownerCategories = await categories
+        .find({ ownerId, isDefault: true })
+        .sort({ createdAt: 1, _id: 1 })
+        .toArray();
+      const assignedKeys = new Set(
+        ownerCategories.flatMap((category) => (category.defaultKey ? [category.defaultKey] : [])),
+      );
+      const unassigned = ownerCategories.filter((category) => !category.defaultKey);
+      const assignments = new Map<string, string>();
+
+      for (const category of unassigned) {
+        const matchingDefault = defaults.find(
+          (candidate) =>
+            candidate.type === category.type &&
+            candidate.normalizedName === category.normalizedName &&
+            !assignedKeys.has(candidate.defaultKey),
+        );
+        if (!matchingDefault) continue;
+        assignments.set(category._id.toHexString(), matchingDefault.defaultKey);
+        assignedKeys.add(matchingDefault.defaultKey);
+      }
+
+      const remainingDefaults = defaults.filter((item) => !assignedKeys.has(item.defaultKey));
+      const remainingCategories = unassigned.filter(
+        (category) => !assignments.has(category._id.toHexString()),
+      );
+      for (const category of remainingCategories) {
+        const matchingDefault =
+          remainingDefaults.find((item) => item.type === category.type) ?? remainingDefaults[0];
+        if (!matchingDefault) break;
+        assignments.set(category._id.toHexString(), matchingDefault.defaultKey);
+        assignedKeys.add(matchingDefault.defaultKey);
+        remainingDefaults.splice(remainingDefaults.indexOf(matchingDefault), 1);
+      }
+
+      if (assignments.size) {
+        await categories.bulkWrite(
+          [...assignments].map(([id, defaultKey]) => ({
+            updateOne: {
+              filter: { _id: new ObjectId(id), ownerId, defaultKey: { $exists: false } },
+              update: { $set: { defaultKey } },
+            },
+          })),
+        );
+      }
+    }
+
+    await categories.createIndex(
+      { ownerId: 1, defaultKey: 1 },
+      {
+        unique: true,
+        name: 'categories_owner_default_key_unique',
+        partialFilterExpression: { defaultKey: { $type: 'string' } },
+      },
+    );
+  });
+
+  await applyMigration(db, '0009-identity-session-revocations', 9, async () => {
+    const collectionSpec: CollectionSpec = {
+      name: 'identity_session_revocations',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: ['subject', 'revokedAt', 'schemaVersion'],
+          properties: {
+            subject: { bsonType: 'string', minLength: 1, maxLength: 256 },
+            revokedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    };
+    await ensureCollection(db, collectionSpec);
+    await db
+      .collection('identity_session_revocations')
+      .createIndex({ subject: 1 }, { unique: true, name: 'identity_revocation_subject_unique' });
+  });
+}
+
+const appliedMigrations = new Map<string, Promise<void>>();
+
+export async function applyFinanceMigrations(db: Db): Promise<void> {
+  const databaseName = db.databaseName;
+  let migration = appliedMigrations.get(databaseName);
+  if (!migration) {
+    migration = applyMigrations(db);
+    appliedMigrations.set(databaseName, migration);
+    void migration.catch(() => appliedMigrations.delete(databaseName));
+  }
+  await migration;
 }

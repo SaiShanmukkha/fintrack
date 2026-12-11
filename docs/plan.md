@@ -56,6 +56,9 @@ Keycloak owns authentication, user lifecycle, and global role assignment. Start 
 `fintrack-admin` and `fintrack-viewer` roles and seed local users from a version-controlled realm
 import. The application still owns authorization policy and enforcement.
 
+The initial Auth.js OIDC integration, local sign-in flow, and server-enforced global admin/viewer
+capabilities are implemented. Account-scoped sharing and membership management remain future work.
+
 - Map global roles to application capabilities in one server-side authorization policy. Admin can
   manage authorized financial data; viewer is read-only.
 - Enforce account ownership and membership in the application data layer. A global Keycloak role
@@ -143,8 +146,9 @@ Once the repo checks and release path are in place:
 4. Linked partial refunds (implemented); transaction corrections remain follow-up work.
 5. Recurring income/expense schedules with manual occurrence recording (implemented); push/email
    reminders remain follow-up work.
-6. Loans, interest assumptions, and repayment tracking.
-7. Reports, analytics, and export.
+6. Loans, interest assumptions, and repayment tracking (implemented).
+7. Reports and analytics (preset-period cash flow, category breakdowns, refunds, loans, and
+   multi-currency summaries implemented); export remains follow-up work.
 8. Shared users and fine-grained permissions.
 9. Receipt storage and AI-assisted extraction with user review.
 
@@ -156,6 +160,18 @@ same-currency account transfers, filtered/paginated history, linked partial refu
 derived from opening balances plus ledger movements, with per-request idempotency. Corrections/void
 history and payroll components remain follow-on features. Recurring schedules use migrations `0005`
 and `0006`, support income and expenses, and advance only when a user records the due occurrence.
+Loans use migration `0007`, owner-scoped loan records, fixed APR estimates or lender-entered
+interest, and idempotent repayments that post to the account ledger with separate principal and
+interest amounts. The loan page shows balances, payoff progress, estimated payments, and payment
+history. Payments must be dated on or after origination and recorded chronologically, and cannot
+use a credit-card account as the funding source. Fixed APR applies one monthly estimate per recorded
+payment; use statement interest for irregular timing or multiple payments within a period. Loan
+payment entries reduce account balances by the full payment amount.
+
+Reports are read-only owner-scoped aggregations over the ledger. They group by currency, separate
+income, gross expenses, refunds, net expenses, and loan cash outflows, and show monthly cash flow,
+spending by category, and income by category for preset periods. Transfers are excluded and no
+exchange-rate conversion is applied. Export remains follow-up work.
 
 ## Initial implementation scope
 

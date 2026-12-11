@@ -19,6 +19,10 @@
       {
         "name": "fintrack-viewer",
         "description": "Read-only application access for local development"
+      },
+      {
+        "name": "fintrack-user-admin",
+        "description": "Manage identities in the FinTrack identity console; no finance application access"
       }
     ]
   },
@@ -41,6 +45,55 @@
           }
         }
       ]
+    },
+    {
+      "name": "fintrack-identity-claims",
+      "description": "Minimal identity claims required by FinTrack sign-in",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "fintrack-user-name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "fintrack-user-email",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "email",
+            "claim.name": "email",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "fintrack-username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
     }
   ],
   "clients": [
@@ -49,16 +102,81 @@
       "name": "FinTrack Web",
       "enabled": true,
       "protocol": "openid-connect",
-      "publicClient": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FINTRACK_WEB_CLIENT_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost:3000/*"],
+      "redirectUris": ["http://localhost:3000/api/auth/callback/keycloak"],
       "webOrigins": ["http://localhost:3000"],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
-      "defaultClientScopes": ["profile", "email", "roles", "web-origins", "fintrack-api-audience"]
+      "protocolMappers": [
+        {
+          "name": "fintrack-realm-roles-in-id-token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ],
+      "defaultClientScopes": ["fintrack-identity-claims", "fintrack-api-audience"]
+    },
+    {
+      "clientId": "fintrack-identity-admin",
+      "name": "FinTrack Identity Administration",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FINTRACK_IDENTITY_ADMIN_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:3000/api/auth/callback/keycloak-admin"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "fintrack-realm-roles-in-id-token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ],
+      "defaultClientScopes": ["fintrack-identity-claims"]
+    },
+    {
+      "clientId": "fintrack-admin-api",
+      "name": "FinTrack Identity Admin API",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FINTRACK_ADMIN_API_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["kc-admin-api"]
     },
     {
       "clientId": "fintrack-api",
@@ -73,6 +191,30 @@
     }
   ],
   "users": [
+    {
+      "username": "service-account-fintrack-admin-api",
+      "enabled": true,
+      "serviceAccountClientId": "fintrack-admin-api",
+      "clientRoles": {
+        "realm-management": ["manage-users", "view-users", "query-users"]
+      }
+    },
+    {
+      "username": "dev-identity-admin",
+      "enabled": true,
+      "email": "dev-identity-admin@example.test",
+      "emailVerified": true,
+      "firstName": "Development",
+      "lastName": "Identity Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FINTRACK_IDENTITY_ADMIN_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["fintrack-user-admin"]
+    },
     {
       "username": "dev-admin",
       "enabled": true,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { useCanManageFinance } from '@/components/auth-controls';
 import { categoryTypes, type CategoryRecord, type CategoryType } from './types';
 
 const categoryIcons = [
@@ -24,6 +25,7 @@ const categoryIcons = [
 const categoryColors = ['green', 'blue', 'purple', 'gray', 'orange', 'yellow', 'red', 'pink'];
 
 export function CategoryManagement() {
+  const canManage = useCanManageFinance();
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
@@ -116,24 +118,25 @@ export function CategoryManagement() {
             Give every dollar a place with categories that fit your life.
           </p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => {
-            setEditing(null);
-            setShowForm((open) => !open);
-            setError('');
-          }}
-        >
-          <DashboardIcon name="plus" size={18} />
-          {showForm && !editing ? 'Close form' : 'Add category'}
-        </button>
+        {canManage && (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setShowForm((open) => !open);
+              setError('');
+            }}
+          >
+            <DashboardIcon name="plus" size={18} />
+            {showForm && !editing ? 'Close form' : 'Add category'}
+          </button>
+        )}
       </div>
 
       <div className="management-note">
-        <span className="sample-dot" /> Development only until Keycloak sign-in is connected{' '}
-        <span>|</span> {categories.filter((category) => category.isDefault).length} helpful defaults
-        are ready
+        <span className="sample-dot" /> {categories.filter((category) => category.isDefault).length}{' '}
+        helpful defaults are ready for your profile.
       </div>
 
       {error && (
@@ -147,7 +150,7 @@ export function CategoryManagement() {
         </p>
       )}
 
-      {showForm && (
+      {canManage && showForm && (
         <section
           className="panel entry-panel category-entry-panel"
           aria-labelledby="category-form-title"
@@ -257,6 +260,7 @@ export function CategoryManagement() {
               description="Money coming in"
               type="income"
               categories={incomeCategories}
+              canManage={canManage}
               onEdit={startEdit}
               onArchive={setArchived}
             />
@@ -265,6 +269,7 @@ export function CategoryManagement() {
               description="Money going out"
               type="expense"
               categories={expenseCategories}
+              canManage={canManage}
               onEdit={startEdit}
               onArchive={setArchived}
             />
@@ -280,6 +285,7 @@ function CategoryGroup({
   description,
   type,
   categories,
+  canManage,
   onEdit,
   onArchive,
 }: {
@@ -287,6 +293,7 @@ function CategoryGroup({
   description: string;
   type: CategoryType;
   categories: CategoryRecord[];
+  canManage: boolean;
   onEdit: (category: CategoryRecord) => void;
   onArchive: (category: CategoryRecord) => void;
 }) {
@@ -318,24 +325,28 @@ function CategoryGroup({
               {category.isDefault && <small>Default</small>}
               {category.archived && <small>Archived</small>}
             </span>
-            <button
-              className="category-action"
-              type="button"
-              aria-label={`Edit ${category.name}`}
-              onClick={() => onEdit(category)}
-            >
-              <DashboardIcon name="settings" size={15} />
-            </button>
-            <button
-              className="category-action archive-action"
-              type="button"
-              aria-label={
-                category.archived ? `Restore ${category.name}` : `Archive ${category.name}`
-              }
-              onClick={() => onArchive(category)}
-            >
-              <DashboardIcon name={category.archived ? 'check' : 'more'} size={16} />
-            </button>
+            {canManage && (
+              <button
+                className="category-action"
+                type="button"
+                aria-label={`Edit ${category.name}`}
+                onClick={() => onEdit(category)}
+              >
+                <DashboardIcon name="settings" size={15} />
+              </button>
+            )}
+            {canManage && (
+              <button
+                className="category-action archive-action"
+                type="button"
+                aria-label={
+                  category.archived ? `Restore ${category.name}` : `Archive ${category.name}`
+                }
+                onClick={() => onArchive(category)}
+              >
+                <DashboardIcon name={category.archived ? 'check' : 'more'} size={16} />
+              </button>
+            )}
           </div>
         ))}
       </div>

@@ -1,7 +1,15 @@
 import 'server-only';
 
-export type FinanceRole = 'fintrack-admin' | 'fintrack-viewer';
+import { isFinanceRole, type FinanceRole } from './roles';
+
 export type FinancePrincipal = { subject: string; roles: FinanceRole[] };
+
+export class AuthenticationRequiredError extends Error {
+  constructor() {
+    super('Sign in to access your finance data.');
+    this.name = 'AuthenticationRequiredError';
+  }
+}
 
 export class AuthenticationNotConfiguredError extends Error {
   constructor() {
@@ -38,17 +46,29 @@ function getCiE2ePrincipal(): FinancePrincipal | undefined {
 }
 
 export async function getFinancePrincipal(): Promise<FinancePrincipal> {
-  if (process.env.NODE_ENV === 'development') {
-    return {
-      subject: 'local-development-user',
-      roles: ['fintrack-admin'],
-    };
-  }
-
   const ciE2ePrincipal = getCiE2ePrincipal();
   if (ciE2ePrincipal) return ciE2ePrincipal;
 
-  throw new AuthenticationNotConfiguredError();
+  if (
+    !process.env.AUTH_SECRET ||
+    !process.env.AUTH_KEYCLOAK_ID ||
+    !process.env.AUTH_KEYCLOAK_SECRET ||
+    !process.env.AUTH_KEYCLOAK_ISSUER
+  ) {
+    throw new AuthenticationNotConfiguredError();
+  }
+
+  const { auth } = await import('@/auth');
+  const session = await auth();
+  if (!session?.user?.id) throw new AuthenticationRequiredError();
+  if (!session.user.sessionIssuedAt) throw new AuthenticationRequiredError();
+  const { isIdentitySessionRevoked } = await import('@/features/identity/session-revocation');
+  if (await isIdentitySessionRevoked(session.user.id, session.user.sessionIssuedAt)) {
+    throw new AuthenticationRequiredError();
+  }
+  const roles = [...new Set(session.user.roles.filter(isFinanceRole))];
+  if (roles.length === 0) throw new ForbiddenError();
+  return { subject: session.user.id, roles };
 }
 
 export async function requireFinanceAdmin(): Promise<FinancePrincipal> {

@@ -1,8 +1,8 @@
 # FinTrack
 
 FinTrack is a personal finance tracker being built feature by feature. The engineering roadmap is in
-[docs/plan.md](docs/plan.md). The current app is an early scaffold; it does not yet persist financial
-records or provide authentication.
+[docs/plan.md](docs/plan.md). It currently supports owner-scoped accounts, categories, transactions,
+refunds, recurring schedules, loans, reports, and Keycloak-backed admin/viewer access.
 
 ## Requirements
 
@@ -23,11 +23,11 @@ npm run dev
 
 Compose reads the root `.env`; Next.js reads `.env.local`. Both real files are ignored by Git. The
 example values are for disposable local development; replace them before starting services and never
-reuse them for a deployed environment. The services bind to loopback only.
+reuse them for a deployed environment. Keep `FINTRACK_WEB_CLIENT_SECRET` in `.env` and
+`AUTH_KEYCLOAK_SECRET` in `.env.local` identical. The services bind to loopback only.
 MongoDB runs as a one-member replica set so transaction-dependent features can be developed locally.
-The integration suite connects through the MongoDB driver and verifies that the replica set has an
-elected primary. Repository, migration, and transaction behavior tests will be added with the first
-MongoDB-backed feature.
+The integration suite connects through the MongoDB driver and verifies migrations, repositories, and
+transaction behavior against an elected primary.
 
 | Service                          | Local address                                                             |
 | -------------------------------- | ------------------------------------------------------------------------- |
@@ -39,21 +39,27 @@ MongoDB-backed feature.
 
 Compose gives Keycloak its own PostgreSQL database and imports
 [`fintrack-realm.json`](docker/keycloak/realm/fintrack-realm.json) on first startup. The realm has a
-PKCE-enabled browser client, an API audience, and two application roles. Use `dev-admin` and
+confidential server-side OIDC client with PKCE, an API audience, and two application roles. Use `dev-admin` and
 `dev-viewer` to sign into the FinTrack realm; their local passwords are set by
 `FINTRACK_ADMIN_PASSWORD` and `FINTRACK_VIEWER_PASSWORD` in `.env`. The separate `local-admin` account
-is only for the Keycloak administration console and is not an application user.
+is only for the Keycloak administration console and is not an application user. Set `AUTH_SECRET`,
+`AUTH_KEYCLOAK_ID`, `AUTH_KEYCLOAK_SECRET`, and `AUTH_KEYCLOAK_ISSUER` in `.env.local`; the example
+file includes local values. Sign in through the app with either seeded user. Admins can manage
+finance records; viewers have read-only access. The server enforces these permissions on every API.
 
-Keycloak imports a realm only when that realm does not already exist. If you change the JSON and need
-to recreate the disposable local realm, stop Compose and remove only the
+Keycloak imports a realm only when that realm does not already exist. If you are upgrading an
+existing local setup from the older public web client, the new confidential client settings will not
+apply automatically. To recreate the disposable local realm, stop Compose and remove only the
 `fintrack_keycloak-postgres-data` volume; this deletes local Keycloak users and settings. See
 [the identity and observability guide](docs/identity-and-observability.md) for the role boundary,
 server-side authorization rules, and logging fields.
 
-The Accounts and Categories screens persist owner-scoped records in MongoDB, create schema version 1
-through the migration ledger, and support archive/restore. Until the app's Keycloak login adapter is
-implemented, these finance APIs intentionally work only in local development as a single admin user
-and fail closed in production. See [the finance data model](docs/finance-data-model.md).
+Finance records persist in MongoDB under the authenticated Keycloak subject. Ordered migrations
+create and evolve collections; migrations do not rewrite financial records implicitly. Shared
+accounts and account-specific memberships are not implemented yet, so each global role applies only
+to the signed-in user's own data. Records created by the former local development identity are not
+automatically reassigned to a Keycloak user; they remain in MongoDB but are outside the new user's
+scope until deliberately migrated. See [the finance data model](docs/finance-data-model.md).
 
 MinIO Community Edition is included only as a pinned local S3-compatibility target. The upstream
 [repository is archived](https://github.com/minio/minio), and its published container image is no

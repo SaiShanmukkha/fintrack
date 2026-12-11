@@ -6,11 +6,11 @@ not silently rewrite financial documents.
 
 ## Identity boundary
 
-Every record stores `ownerId`, which will be the verified Keycloak subject (`sub`) once the app
-authentication adapter is connected. During local development only, the API uses the fixed
-`local-development-user` principal with the `fintrack-admin` role. Finance API access fails closed
-outside development until verified Keycloak claims are wired in. Never change this guard into a
-client-supplied owner ID.
+Every record stores `ownerId`, the verified Keycloak subject (`sub`) from the server-side Auth.js
+session. Keycloak owns identity and global role assignment; the server maps `fintrack-admin` and
+`fintrack-viewer` to application capabilities. Finance API access fails closed if authentication is
+not configured, and client-supplied owner IDs are never trusted. Account-scoped sharing is not yet
+implemented; global roles currently apply only to the authenticated owner's records.
 
 ## Accounts (`schemaVersion: 1`)
 
@@ -37,8 +37,14 @@ currencies.
   stock compensation, housing, internet, shared household supplies, utilities, health insurance,
   retirement contributions, transportation, and recurring subscriptions. Defaults can be
   renamed or archived, but are never hard-deleted.
+- Migration `0008-default-category-identifiers` assigns stable `defaultKey` values to seeded
+  categories. Renaming a default preserves its identity, so later category seeding will not
+  recreate its original label.
 - `archived`, `createdAt`, and `updatedAt` support reversible retirement while preserving future
   transaction references.
+- A category can be renamed or restyled after use, but its income/expense type is immutable once a
+  transaction or recurring schedule references it. Create a correctly typed category for future
+  activity instead of changing the meaning of historical data.
 
 ## Transactions (`schemaVersion: 1`)
 
@@ -57,7 +63,8 @@ currencies.
   the total cannot exceed the original expense. The write atomically reserves the refundable amount
   and inserts the refund in a MongoDB transaction, so concurrent requests cannot over-refund. The
   refund credits an active same-currency account and inherits the original expense category so
-  reporting can subtract refunded amounts from spending. Repeated requests use owner-scoped
+  reporting can subtract refunded amounts from spending. A refund date cannot precede the purchase
+  date. Posted transactions and refunds cannot be future-dated. Repeated requests use owner-scoped
   idempotency keys.
 - Transactions carry a UTC calendar date, description, optional note, inherited account currency, and
   schema version. Create requests carry an idempotency key so retries do not create duplicate ledger
@@ -83,9 +90,35 @@ currencies.
   be recorded, and the expected due date is checked to prevent duplicate clicks from recording the
   next period accidentally. Idempotency keys protect request retries, and a unique occurrence index
   provides a second duplicate guard.
+- The payment date cannot be before the schedule start or earlier than its previous recorded
+  payment, and a payment cannot be future-dated.
 - Pausing preserves the next due date. Recording is blocked while the linked account or category is
   archived. Due schedules can be recorded one occurrence at a time, which makes overdue periods
   visible rather than silently skipping them.
+
+## Loans and repayments (`schemaVersion: 1`)
+
+- Loans are owner-scoped records with original and outstanding principal, currency, origination and
+  next payment dates, loan type, lender, status, and an idempotency key.
+- Interest tracking supports fixed APR estimates and manual lender-statement interest. A fixed APR
+  payment applies one monthly interest estimate per recorded payment; use manual mode when timing,
+  compounding, or multiple payments within a period must match the lender statement.
+- Repayments are append-only ledger entries that split principal and interest. The full payment is
+  debited from an active same-currency non-credit-card account. Principal cannot exceed the remaining
+  balance; payoff updates the loan status in the same MongoDB transaction as the ledger insert.
+- Payment dates must be on or after origination, cannot be in the future, and must be recorded in
+  chronological order. Idempotency keys protect retries and the loan balance update is atomic.
+
+## Reports and analytics
+
+- Reports are read-only server-side aggregations over owner-scoped ledger entries for this month,
+  the trailing three months, the trailing twelve months, or year to date.
+- Results are grouped by currency. Transfers are excluded from income and outflows; refunds reduce
+  spending and increase cash flow; loan repayments are shown as a separate full cash outflow with
+  principal and interest breakdowns. Active account balances are grouped by currency without
+  exchange-rate conversion.
+- Monthly cash flow, spending by category net of refunds, and income by category are derived from
+  posted transactions. No analytics collection or denormalized reporting cache is used.
 
 ## Migration and compatibility policy
 
@@ -101,9 +134,13 @@ separate ledger events rather than mutating an account's opening balance after a
 
 ## Current limitations
 
-- The local development identity is for a single developer only. Keycloak-backed authentication and
-  viewer-role enforcement must be completed before production finance data is enabled.
+- Keycloak-backed sign-in and global admin/viewer enforcement are implemented. Account-scoped
+  sharing and membership grants are not implemented yet.
+- Records created under the former `local-development-user` identity are not reassigned
+  automatically. A deliberate migration is required before those records can be read by a Keycloak
+  user; never claim legacy records for the first account that signs in.
 - Accounts support archive/restore. Their current balance is derived from the opening balance and
   transactions; opening balances are not edited after account creation.
-- Category changes are server-validated and owner-scoped. Historical references and reporting rules
-  will be added with transaction tracking.
+- Transactions, refunds, recurring occurrences, and loan payments are append-only. Correction and
+  void history, payroll statement components, and export remain follow-on features. Reports use
+  posted ledger activity only and do not convert between currencies.

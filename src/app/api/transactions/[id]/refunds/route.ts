@@ -1,11 +1,12 @@
 import { requireFinanceAdmin } from '@/features/finance/authorization';
-import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
-import { createRefund } from '@/features/finance/repository';
 import {
-  InputValidationError,
-  parseObjectJson,
-  parseRefundInput,
-} from '@/features/finance/validation';
+  assertSameOrigin,
+  errorResponse,
+  jsonResponse,
+  readObjectJson,
+} from '@/features/finance/http';
+import { createRefund } from '@/features/finance/repository';
+import { InputValidationError, parseRefundInput } from '@/features/finance/validation';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -19,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       throw new InputValidationError('A valid idempotency key is required for this request.');
     }
     const { id } = await params;
-    const input = parseRefundInput(parseObjectJson(await request.text()));
+    const input = parseRefundInput(await readObjectJson(request));
     const refund = await createRefund(principal.subject, id, input, idempotencyKey);
     return jsonResponse({ transaction: refund }, 201);
   } catch (error) {

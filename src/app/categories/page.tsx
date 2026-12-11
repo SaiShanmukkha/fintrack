@@ -1,39 +1,17 @@
-import Link from 'next/link';
+import type { Metadata } from 'next';
+import { FinanceShell } from '@/components/finance-shell';
 import { CategoryManagement } from '@/features/finance/category-management';
+import { requireFinancePageAccess } from '@/features/finance/page-access';
 
-export default function CategoriesPage() {
+export const metadata: Metadata = {
+  title: 'Categories | FinTrack',
+  robots: { index: false, follow: false },
+};
+export default async function CategoriesPage() {
+  await requireFinancePageAccess();
   return (
-    <div className="management-route">
-      <header className="management-route-header">
-        <Link className="management-brand" href="/">
-          <span className="brand-mark">F</span>
-          <strong>fintrack</strong>
-        </Link>
-        <nav aria-label="Finance sections">
-          <Link href="/">Overview</Link>
-          <Link href="/accounts">Accounts</Link>
-          <Link className="current" href="/categories" aria-current="page">
-            Categories
-          </Link>
-          <Link href="/transactions">Transactions</Link>
-          <Link href="/recurring">Recurring</Link>
-        </nav>
-        <span className="local-workspace-label">
-          <i /> Local workspace
-        </span>
-      </header>
-      <main className="management-main">
-        <CategoryManagement />
-      </main>
-      <nav className="management-mobile-nav" aria-label="Mobile finance sections">
-        <Link href="/">Overview</Link>
-        <Link href="/accounts">Accounts</Link>
-        <Link className="current" href="/categories" aria-current="page">
-          Categories
-        </Link>
-        <Link href="/transactions">Transactions</Link>
-        <Link href="/recurring">Recurring</Link>
-      </nav>
-    </div>
+    <FinanceShell>
+      <CategoryManagement />
+    </FinanceShell>
   );
 }

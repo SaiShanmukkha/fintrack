@@ -1,18 +1,23 @@
 import { requireFinanceAdmin } from '@/features/finance/authorization';
-import { assertSameOrigin, errorResponse, jsonResponse } from '@/features/finance/http';
+import {
+  assertSameOrigin,
+  errorResponse,
+  jsonResponse,
+  readObjectJson,
+} from '@/features/finance/http';
 import {
   categoryExistsForOwner,
   hasCategoryName,
   updateCategory,
 } from '@/features/finance/repository';
-import { parseCategoryInput, parseObjectJson } from '@/features/finance/validation';
+import { parseCategoryInput } from '@/features/finance/validation';
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     assertSameOrigin(request);
     const principal = await requireFinanceAdmin();
     const { id } = await params;
-    const body = parseObjectJson(await request.text()) as Record<string, unknown>;
+    const body = (await readObjectJson(request)) as Record<string, unknown>;
     if (typeof body.archived === 'boolean') {
       if (!(await categoryExistsForOwner(principal.subject, id))) {
         return jsonResponse({ error: 'Category not found.' }, 404);

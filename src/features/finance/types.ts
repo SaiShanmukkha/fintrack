@@ -8,11 +8,26 @@ export const accountTypes = [
 ] as const;
 
 export const categoryTypes = ['income', 'expense'] as const;
-export const transactionTypes = ['income', 'expense', 'transfer', 'refund'] as const;
+export const transactionTypes = [
+  'income',
+  'expense',
+  'transfer',
+  'refund',
+  'loan-payment',
+] as const;
 export const manualTransactionTypes = ['income', 'expense', 'transfer'] as const;
 export const recurringTypes = ['income', 'expense'] as const;
 export const recurringCadences = ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] as const;
 export const recurringStatuses = ['active', 'paused'] as const;
+export const loanTypes = [
+  'mortgage',
+  'auto',
+  'student',
+  'personal',
+  'credit-line',
+  'other',
+] as const;
+export const loanInterestMethods = ['fixed-apr', 'manual'] as const;
 
 export type AccountType = (typeof accountTypes)[number];
 export type CategoryType = (typeof categoryTypes)[number];
@@ -21,6 +36,9 @@ export type ManualTransactionType = (typeof manualTransactionTypes)[number];
 export type RecurringType = (typeof recurringTypes)[number];
 export type RecurringCadence = (typeof recurringCadences)[number];
 export type RecurringStatus = (typeof recurringStatuses)[number];
+export type LoanType = (typeof loanTypes)[number];
+export type LoanInterestMethod = (typeof loanInterestMethods)[number];
+export type LoanStatus = 'active' | 'paid-off';
 
 export type AccountRecord = {
   id: string;
@@ -76,6 +94,10 @@ export type TransactionRecord = {
   refundOfTransactionId: string | null;
   recurringScheduleId: string | null;
   recurringDueDate: string | null;
+  loanId: string | null;
+  loanName: string | null;
+  principalMinorUnits: number;
+  interestMinorUnits: number;
   refundedMinorUnits: number;
   amountMinorUnits: number;
   currency: string;
@@ -84,6 +106,50 @@ export type TransactionRecord = {
   transactionDate: string;
   createdAt: string;
   schemaVersion: 1;
+};
+
+export type LoanRecord = {
+  id: string;
+  name: string;
+  lender: string;
+  type: LoanType;
+  currency: string;
+  originalPrincipalMinorUnits: number;
+  outstandingPrincipalMinorUnits: number;
+  annualRateBasisPoints: number | null;
+  termMonths: number | null;
+  paymentDayOfMonth: number;
+  estimatedMonthlyPaymentMinorUnits: number | null;
+  interestMethod: LoanInterestMethod;
+  originationDate: string;
+  nextPaymentDate: string;
+  totalInterestPaidMinorUnits: number;
+  status: LoanStatus;
+  createdAt: string;
+  updatedAt: string;
+  schemaVersion: 1;
+};
+
+export type CreateLoanInput = {
+  name: string;
+  lender: string;
+  type: LoanType;
+  currency: string;
+  principal: string;
+  annualRatePercent: string;
+  termMonths: number | null;
+  interestMethod: LoanInterestMethod;
+  originationDate: Date;
+  firstPaymentDate: Date;
+};
+
+export type CreateLoanPaymentInput = {
+  accountId: string;
+  amount: string;
+  interestAmount?: string;
+  description: string;
+  notes: string;
+  transactionDate: Date;
 };
 
 export type CreateTransactionInput = {

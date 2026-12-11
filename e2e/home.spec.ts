@@ -8,12 +8,14 @@ async function waitForCategoriesToLoad(page: Page) {
   await expect(page.getByText('Loading your categories')).toBeHidden();
 }
 
+async function waitForDashboardToLoad(page: Page) {
+  await expect(page.getByRole('heading', { name: /your monthly overview/i })).toBeVisible();
+}
+
 test('home page renders and remains usable on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await expect(page.locator('.app-shell')).toHaveAttribute('data-hydrated', 'true');
-
-  await expect(page.getByRole('heading', { name: /good morning, sarah/i })).toBeVisible();
+  await waitForDashboardToLoad(page);
   await expect(page.getByRole('navigation', { name: 'Mobile finance navigation' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
   await expect(page.getByText('SAMPLE DASHBOARD')).toBeVisible();
@@ -24,7 +26,7 @@ test('balance visibility can be toggled without changing the dashboard layout', 
   page,
 }) => {
   await page.goto('/');
-  await expect(page.locator('.app-shell')).toHaveAttribute('data-hydrated', 'true');
+  await waitForDashboardToLoad(page);
 
   const balance = page.locator('.balance-amount');
   await expect(balance).toContainText('$18,420.50');
@@ -201,4 +203,82 @@ test('a recurring payment is recorded once and advances its due date', async ({ 
   await waitForAccountsToLoad(page);
   const accountCard = page.locator('.account-card').filter({ hasText: checkingName });
   await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$800.00');
+});
+
+test('loan payments split interest from principal and update the cash account', async ({
+  page,
+}) => {
+  const accountName = `Loan checking ${Date.now()}`;
+  const loanName = `Playwright auto loan ${Date.now()}`;
+  await page.goto('/accounts');
+  await waitForAccountsToLoad(page);
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(accountName);
+  await page.getByLabel(/starting balance/i).fill('1000.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+  await expect(page.getByRole('heading', { name: accountName })).toBeVisible();
+
+  const accountResponse = await page.request.get('/api/accounts');
+  const { accounts } = await accountResponse.json();
+  const account = accounts.find((item: { name: string }) => item.name === accountName);
+
+  await page.goto('/loans');
+  await expect(page.getByText('Loading your loans')).toBeHidden();
+  await page.getByRole('button', { name: 'Add a loan' }).click();
+  await page.getByLabel(/loan name/i).fill(loanName);
+  await page.getByLabel(/lender/i).fill('Playwright Credit Union');
+  await page.getByRole('textbox', { name: /original principal/i }).fill('1000.00');
+  await page.getByLabel(/annual rate/i).fill('12');
+  await page.getByLabel(/term \(months\)/i).fill('12');
+  await page.getByRole('button', { name: 'Save loan' }).click();
+  const loan = page.locator('.loan-card').filter({ hasText: loanName });
+  await expect(loan).toBeVisible();
+
+  await loan.getByRole('button', { name: 'Record payment' }).click();
+  await loan.locator('select[name="accountId"]').selectOption(account.id);
+  await loan.locator('input[name="amount"]').fill('100.00');
+  await loan.getByRole('button', { name: 'Save payment' }).click();
+  await expect(page.getByText(`Payment recorded for ${loanName}.`)).toBeVisible();
+  await expect(loan.locator('.loan-card-balance strong')).toHaveText('$910.00');
+
+  await loan.getByRole('button', { name: 'Payment history' }).click();
+  await expect(loan.locator('.loan-history')).toContainText('$90.00 principal');
+  await expect(loan.locator('.loan-history')).toContainText('$10.00 interest');
+
+  const manualLoanName = `Playwright statement loan ${Date.now()}`;
+  await page.getByRole('button', { name: 'Add a loan' }).click();
+  await page.getByLabel(/loan name/i).fill(manualLoanName);
+  await page.getByLabel(/lender/i).fill('Playwright Community Lender');
+  await page.getByRole('textbox', { name: /original principal/i }).fill('50.00');
+  await page.getByLabel(/interest tracking/i).selectOption('manual');
+  await page.getByRole('button', { name: 'Save loan' }).click();
+  const manualLoan = page.locator('.loan-card').filter({ hasText: manualLoanName });
+  await expect(manualLoan).toBeVisible();
+  await manualLoan.getByRole('button', { name: 'Record payment' }).click();
+  await manualLoan.locator('select[name="accountId"]').selectOption(account.id);
+  await manualLoan.locator('input[name="amount"]').fill('20.00');
+  await manualLoan.locator('input[name="interestAmount"]').fill('2.25');
+  await manualLoan.getByRole('button', { name: 'Save payment' }).click();
+  await expect(page.getByText(`Payment recorded for ${manualLoanName}.`)).toBeVisible();
+  await expect(manualLoan.locator('.loan-card-balance strong')).toHaveText('$32.25');
+  await manualLoan.getByRole('button', { name: 'Payment history' }).click();
+  await expect(manualLoan.locator('.loan-history')).toContainText('$17.75 principal');
+  await expect(manualLoan.locator('.loan-history')).toContainText('$2.25 interest');
+
+  await page.goto('/accounts');
+  await waitForAccountsToLoad(page);
+  const accountCard = page.locator('.account-card').filter({ hasText: accountName });
+  await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$880.00');
+});
+
+test('reports show real ledger analytics and allow period selection', async ({ page }) => {
+  await page.goto('/reports');
+  await expect(page.getByRole('heading', { name: 'Reports & analytics' })).toBeVisible();
+  await expect(page.getByText('Preparing your report')).toBeHidden();
+  await expect(page.getByRole('heading', { name: /USD/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Monthly cash flow' }).first()).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Reporting period' }).selectOption('last-3-months');
+  await expect(page.getByText(/\d{4}/).first()).toBeVisible();
+  await expect(page.getByText(/Each currency is reported separately/)).toBeVisible();
 });

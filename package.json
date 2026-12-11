@@ -1,6 +1,6 @@
 {
   "name": "fintrack",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "engines": {
     "node": ">=24.0.0"
@@ -28,6 +28,7 @@
     "@opentelemetry/api": "1.10.0",
     "mongodb": "7.10.0",
     "next": "16.5.0",
+    "next-auth": "5.0.0-beta.32",
     "pino": "10.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

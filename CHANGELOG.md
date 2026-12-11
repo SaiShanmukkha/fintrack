@@ -4,6 +4,42 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.5.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.4.0...fintrack-v0.5.0) (2026-12-08)
+
+
+### Features
+
+* add identity admin and polished finance experience ([#17](https://github.com/SaiShanmukkha/fintrack/issues/17)) ([9b9d545](https://github.com/SaiShanmukkha/fintrack/commit/9b9d545724409e709ed6177a443b85bd6f5cdc3d))
+* **auth:** add Keycloak login and role enforcement ([#15](https://github.com/SaiShanmukkha/fintrack/issues/15)) ([19433a2](https://github.com/SaiShanmukkha/fintrack/commit/19433a2b42ec795653fa036777e43792715d568e))
+
+## [0.4.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.3.1...fintrack-v0.4.0) (2026-12-07)
+
+
+### Features
+
+* **reports:** add multi-currency financial analytics ([#13](https://github.com/SaiShanmukkha/fintrack/issues/13)) ([c9bd3e5](https://github.com/SaiShanmukkha/fintrack/commit/c9bd3e5996f3fefd4f93463255f59f8dd47c17e5))
+
+## [0.3.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.3.0...fintrack-v0.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **finance:** harden finance feature integrity ([#11](https://github.com/SaiShanmukkha/fintrack/issues/11)) ([d2823e7](https://github.com/SaiShanmukkha/fintrack/commit/d2823e72df5d58b37429f708ffff3da4eb84677e))
+
+## [0.3.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.2.0...fintrack-v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **finance:** add loan repayment tracking ([#9](https://github.com/SaiShanmukkha/fintrack/issues/9)) ([d23c6e0](https://github.com/SaiShanmukkha/fintrack/commit/d23c6e0b4c12e4c8506e1755e2fd78cd97173b22))
+
+## [0.2.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.1.0...fintrack-v0.2.0) (2026-12-06)
+
+
+### Features
+
+* base application setup and added responsive sample finance dashboard  ([#1](https://github.com/SaiShanmukkha/fintrack/issues/1)) ([cb23d2f](https://github.com/SaiShanmukkha/fintrack/commit/cb23d2fec2830be1a1903c276f254fdb4a94933c))
+
 ## [0.1.0] - Unreleased
 
 ### Added

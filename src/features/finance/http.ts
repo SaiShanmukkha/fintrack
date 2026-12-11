@@ -1,14 +1,66 @@
 import 'server-only';
 
 import { logger } from '@/lib/logger';
-import { AuthenticationNotConfiguredError, ForbiddenError } from './authorization';
-import { InputValidationError } from './validation';
+import {
+  AuthenticationNotConfiguredError,
+  AuthenticationRequiredError,
+  ForbiddenError,
+} from './authorization';
+import { InputValidationError, parseObjectJson } from './validation';
+
+const maximumRequestBodyBytes = 10_000;
 
 export function jsonResponse(data: unknown, status = 200): Response {
   return Response.json(data, {
     status,
     headers: { 'Cache-Control': 'private, no-store, max-age=0' },
   });
+}
+
+export async function readObjectJson(request: Request): Promise<unknown> {
+  const contentLength = request.headers.get('content-length');
+  if (
+    contentLength &&
+    /^\d+$/.test(contentLength) &&
+    Number(contentLength) > maximumRequestBodyBytes
+  ) {
+    throw new InputValidationError('Request body is too large.');
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) return parseObjectJson('');
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maximumRequestBodyBytes) {
+        await reader.cancel();
+        throw new InputValidationError('Request body is too large.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  let raw: string;
+  try {
+    raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new InputValidationError('Request body must be valid JSON.');
+  }
+  return parseObjectJson(raw);
 }
 
 export function assertSameOrigin(request: Request): void {
@@ -29,6 +81,9 @@ export function assertSameOrigin(request: Request): void {
 export function errorResponse(error: unknown, event: string): Response {
   if (error instanceof InputValidationError) return jsonResponse({ error: error.message }, 400);
   if (error instanceof ForbiddenError) return jsonResponse({ error: error.message }, 403);
+  if (error instanceof AuthenticationRequiredError) {
+    return jsonResponse({ error: error.message }, 401);
+  }
   if (error instanceof AuthenticationNotConfiguredError) {
     return jsonResponse({ error: error.message }, 503);
   }

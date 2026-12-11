@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { useCanManageFinance } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
 import type {
   AccountRecord,
@@ -28,6 +29,7 @@ function moneyInputValue(minorUnits: number, currency: string): string {
 const emptyFilters: FilterDraft = { query: '', type: '', accountId: '', from: '', to: '' };
 
 export function TransactionManagement() {
+  const canManage = useCanManageFinance();
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
@@ -211,26 +213,28 @@ export function TransactionManagement() {
             Record the movement of money and keep each account balance up to date.
           </p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => {
-            if (showForm) {
-              idempotencyKey.current = null;
-              setRefundTarget(null);
-            }
-            setShowForm((open) => !open);
-            setError('');
-          }}
-        >
-          <DashboardIcon name="plus" size={18} />
-          {showForm ? 'Close form' : 'Add transaction'}
-        </button>
+        {canManage && (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              if (showForm) {
+                idempotencyKey.current = null;
+                setRefundTarget(null);
+              }
+              setShowForm((open) => !open);
+              setError('');
+            }}
+          >
+            <DashboardIcon name="plus" size={18} />
+            {showForm ? 'Close form' : 'Add transaction'}
+          </button>
+        )}
       </div>
 
       <div className="management-note">
-        <span className="sample-dot" /> Development workspace <span>|</span> income, expenses, and
-        same-currency transfers
+        <span className="sample-dot" /> Income, expenses, refunds, and same-currency transfers are
+        private to your signed-in profile.
       </div>
 
       {error && (
@@ -244,7 +248,7 @@ export function TransactionManagement() {
         </p>
       )}
 
-      {showForm && (
+      {canManage && showForm && (
         <section className="panel entry-panel transaction-entry-panel">
           <div className="panel-heading">
             <div>
@@ -411,6 +415,8 @@ export function TransactionManagement() {
                   type="date"
                   name="transactionDate"
                   required
+                  max={localDateString(new Date())}
+                  min={isRefunding ? refundTarget.transactionDate : undefined}
                   value={transactionDate}
                   onChange={(event) => setTransactionDate(event.target.value)}
                 />
@@ -493,6 +499,7 @@ export function TransactionManagement() {
               <option value="expense">Expenses</option>
               <option value="transfer">Transfers</option>
               <option value="refund">Refunds</option>
+              <option value="loan-payment">Loan payments</option>
             </select>
           </label>
           <label className="transaction-filter-field">
@@ -584,10 +591,18 @@ export function TransactionManagement() {
                   <strong>{transaction.description}</strong>
                   <small>
                     {transaction.type === 'transfer'
-                      ? `${transaction.accountName} → ${transaction.destinationAccountName}`
-                      : `${transaction.categoryName} · ${transaction.accountName}`}
+                      ? `${transaction.accountName} to ${transaction.destinationAccountName}`
+                      : transaction.type === 'loan-payment'
+                        ? `${transaction.loanName} | ${transaction.accountName}`
+                        : `${transaction.categoryName} | ${transaction.accountName}`}
                   </small>
                   {transaction.notes && <small className="ledger-notes">{transaction.notes}</small>}
+                  {transaction.type === 'loan-payment' && (
+                    <small className="ledger-refund-summary">
+                      Principal {formatMoney(transaction.principalMinorUnits, transaction.currency)}{' '}
+                      / Interest {formatMoney(transaction.interestMinorUnits, transaction.currency)}
+                    </small>
+                  )}
                   {transaction.type === 'expense' && transaction.refundedMinorUnits > 0 && (
                     <small className="ledger-refund-summary">
                       Refunded {formatMoney(transaction.refundedMinorUnits, transaction.currency)} ·{' '}
@@ -599,6 +614,7 @@ export function TransactionManagement() {
                     </small>
                   )}
                   {transaction.type === 'expense' &&
+                    canManage &&
                     transaction.refundedMinorUnits < transaction.amountMinorUnits && (
                       <button
                         className="ledger-refund-action"
@@ -621,8 +637,8 @@ export function TransactionManagement() {
                 <strong className={`ledger-amount ${transaction.type}`}>
                   {transaction.type === 'income' || transaction.type === 'refund'
                     ? '+'
-                    : transaction.type === 'expense'
-                      ? '−'
+                    : transaction.type === 'expense' || transaction.type === 'loan-payment'
+                      ? '-'
                       : ''}
                   {formatMoney(transaction.amountMinorUnits, transaction.currency)}
                 </strong>

@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MONGODB_URI: mongodb://127.0.0.1:27017/fintrack?directConnection=true
+      AUTH_SECRET: fintrack-ci-only-secret-for-build-and-checks
+      AUTH_KEYCLOAK_ID: fintrack-web
+      AUTH_KEYCLOAK_SECRET: fintrack-ci-only-client-secret
+      AUTH_KEYCLOAK_ISSUER: http://localhost:8080/realms/fintrack
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Start MongoDB replica set
@@ -43,6 +47,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MONGODB_URI: mongodb://127.0.0.1:27017/fintrack?directConnection=true
+      AUTH_SECRET: fintrack-ci-only-secret-for-build-and-checks
+      AUTH_KEYCLOAK_ID: fintrack-web
+      AUTH_KEYCLOAK_SECRET: fintrack-ci-only-client-secret
+      AUTH_KEYCLOAK_ISSUER: http://localhost:8080/realms/fintrack
       FINTRACK_E2E_RUN_ID: ${{ github.run_id }}:${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -103,11 +111,15 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
+      - name: Scan container with Docker Scout
         if: steps.scout.outputs.enabled == 'true'
-        with:
-          command: cves
-          image: local://fintrack:ci
-          only-severities: critical,high
-          exit-code: true
-          write-comment: false
+        env:
+          DOCKER_SCOUT_HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKER_SCOUT_HUB_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: >-
+          docker run --rm --user 0
+          -e DOCKER_SCOUT_HUB_USER
+          -e DOCKER_SCOUT_HUB_PASSWORD
+          -v /var/run/docker.sock:/var/run/docker.sock
+          docker/scout-cli:1.30.0
+          cves --only-severity critical,high --exit-code local://fintrack:ci

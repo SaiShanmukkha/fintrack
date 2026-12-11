@@ -5,6 +5,8 @@ import {
   parseAccountInput,
   parseCategoryInput,
   parseMoneyInput,
+  parseLoanInput,
+  parseLoanPaymentInput,
   parseObjectJson,
   parsePositiveMoneyInput,
   parseRecurringPaymentInput,
@@ -15,6 +17,116 @@ import {
 } from './validation';
 
 describe('finance input validation', () => {
+  it('validates loan interest methods, rates, terms, and dates', () => {
+    expect(
+      parseLoanInput({
+        name: 'Auto loan',
+        lender: 'Credit union',
+        type: 'auto',
+        currency: 'USD',
+        principal: '25000.00',
+        annualRatePercent: '6.75',
+        termMonths: '60',
+        interestMethod: 'fixed-apr',
+        originationDate: '2026-01-01',
+        firstPaymentDate: '2026-02-01',
+      }),
+    ).toMatchObject({ annualRatePercent: '6.75', termMonths: 60 });
+
+    expect(
+      parseLoanInput({
+        name: 'Personal loan',
+        lender: 'Example lender',
+        type: 'personal',
+        currency: 'USD',
+        principal: '500.00',
+        annualRatePercent: '',
+        termMonths: '',
+        interestMethod: 'manual',
+        originationDate: '2026-01-01',
+        firstPaymentDate: '2026-01-15',
+      }),
+    ).toMatchObject({ annualRatePercent: '', termMonths: null });
+
+    expect(() =>
+      parseLoanInput({
+        name: 'Auto loan',
+        lender: 'Credit union',
+        type: 'auto',
+        currency: 'USD',
+        principal: '25000.00',
+        annualRatePercent: '6.75',
+        termMonths: '60',
+        interestMethod: 'fixed-apr',
+        originationDate: '2026-02-01',
+        firstPaymentDate: '2026-01-01',
+      }),
+    ).toThrow('First payment date must be on or after the origination date.');
+
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const tomorrowDate = tomorrow.toISOString().slice(0, 10);
+    expect(() =>
+      parseLoanInput({
+        name: 'Future loan',
+        lender: 'Credit union',
+        type: 'auto',
+        currency: 'USD',
+        principal: '25000.00',
+        annualRatePercent: '6.75',
+        termMonths: '60',
+        interestMethod: 'fixed-apr',
+        originationDate: tomorrowDate,
+        firstPaymentDate: tomorrowDate,
+      }),
+    ).toThrow('Origination date cannot be in the future.');
+  });
+
+  it('validates loan payment accounts, amounts, and statement interest', () => {
+    expect(
+      parseLoanPaymentInput({
+        accountId: '64f000000000000000000001',
+        amount: '450.00',
+        interestAmount: '50.00',
+        description: 'Auto loan payment',
+        transactionDate: '2026-04-12',
+      }),
+    ).toMatchObject({ amount: '450.00', interestAmount: '50.00' });
+    expect(() =>
+      parseLoanPaymentInput({
+        accountId: 'not-an-account',
+        amount: '450.00',
+        description: 'Auto loan payment',
+        transactionDate: '2026-04-12',
+      }),
+    ).toThrow('Choose a valid account.');
+  });
+
+  it('rejects missing APR, malformed rates, and invalid fixed loan terms', () => {
+    const loan = {
+      name: 'Auto loan',
+      lender: 'Credit union',
+      type: 'auto',
+      currency: 'USD',
+      principal: '25000.00',
+      annualRatePercent: '',
+      termMonths: '60',
+      interestMethod: 'fixed-apr',
+      originationDate: '2026-01-01',
+      firstPaymentDate: '2026-02-01',
+    };
+    expect(() => parseLoanInput(loan)).toThrow('Enter the annual interest rate');
+    expect(() => parseLoanInput({ ...loan, annualRatePercent: '6.753' })).toThrow(
+      'up to two decimal places',
+    );
+    expect(() => parseLoanInput({ ...loan, annualRatePercent: '1000.01' })).toThrow(
+      'must not exceed 1000%',
+    );
+    expect(() => parseLoanInput({ ...loan, annualRatePercent: '6.75', termMonths: '' })).toThrow(
+      'between 1 and 600 months',
+    );
+  });
+
   it('normalizes names for duplicate detection', () => {
     expect(normalizeName('  Everyday   Checking  ')).toBe('everyday checking');
     expect(normalizeName('Café')).toBe('café');
