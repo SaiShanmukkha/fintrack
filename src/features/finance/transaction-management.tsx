@@ -64,6 +64,14 @@ export function TransactionManagement() {
     activeFilters.from,
     activeFilters.to,
   ].filter(Boolean).length;
+  const hasDraftFilters = Boolean(
+    draftFilters.query.trim() ||
+    draftFilters.type ||
+    draftFilters.accountId ||
+    draftFilters.from ||
+    draftFilters.to,
+  );
+  const hasActiveFilters = Boolean(activeFilters.query.trim() || activeFilterCount > 0);
   const destinationAccounts = activeAccounts.filter(
     (account) => account.id !== sourceAccountId && account.currency === sourceAccount?.currency,
   );
@@ -192,6 +200,12 @@ export function TransactionManagement() {
     setPage(1);
     setActiveFilters({ ...draftFilters });
     setFiltersExpanded(false);
+  }
+
+  function clearFilters() {
+    setPage(1);
+    setDraftFilters(emptyFilters);
+    setActiveFilters(emptyFilters);
   }
 
   function startRefund(transaction: TransactionRecord) {
@@ -499,17 +513,18 @@ export function TransactionManagement() {
               />
             </label>
             <button
-              className="filter-button transaction-filter-toggle"
+              className={`transaction-filter-toggle ${filtersExpanded || activeFilterCount > 0 ? 'is-active' : ''}`}
               type="button"
               aria-expanded={filtersExpanded}
               aria-controls="transaction-advanced-filters"
               onClick={() => setFiltersExpanded((expanded) => !expanded)}
             >
-              Filters
+              <DashboardIcon name="sliders" size={15} />
+              <span>Filters</span>
               {activeFilterCount > 0 && (
                 <span className="transaction-filter-count">{activeFilterCount}</span>
               )}
-              <DashboardIcon name="chevron-down" size={15} />
+              <DashboardIcon name="chevron-down" size={14} className="transaction-filter-chevron" />
             </button>
             <button className="primary-button transaction-search-submit" type="submit">
               Search
@@ -520,56 +535,75 @@ export function TransactionManagement() {
             id="transaction-advanced-filters"
             hidden={!filtersExpanded}
           >
-            <label className="transaction-filter-field">
-              <span className="sr-only">Type</span>
-              <select
-                aria-label="Filter by transaction type"
-                value={draftFilters.type}
-                onChange={(event) => setDraftFilters({ ...draftFilters, type: event.target.value })}
-              >
-                <option value="">All types</option>
-                <option value="income">Income</option>
-                <option value="expense">Expenses</option>
-                <option value="transfer">Transfers</option>
-                <option value="refund">Refunds</option>
-                <option value="loan-payment">Loan payments</option>
-              </select>
+            <label className="transaction-filter-group">
+              <span className="transaction-filter-label">Type</span>
+              <span className="transaction-filter-field">
+                <select
+                  aria-label="Filter by transaction type"
+                  value={draftFilters.type}
+                  onChange={(event) =>
+                    setDraftFilters({ ...draftFilters, type: event.target.value })
+                  }
+                >
+                  <option value="">All types</option>
+                  <option value="income">Income</option>
+                  <option value="expense">Expenses</option>
+                  <option value="transfer">Transfers</option>
+                  <option value="refund">Refunds</option>
+                  <option value="loan-payment">Loan payments</option>
+                </select>
+              </span>
             </label>
-            <label className="transaction-filter-field">
-              <span className="sr-only">Account</span>
-              <select
-                aria-label="Filter by account"
-                value={draftFilters.accountId}
-                onChange={(event) =>
-                  setDraftFilters({ ...draftFilters, accountId: event.target.value })
-                }
-              >
-                <option value="">All accounts</option>
-                {activeAccounts.map((account) => (
-                  <option value={account.id} key={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </select>
+            <label className="transaction-filter-group">
+              <span className="transaction-filter-label">Account</span>
+              <span className="transaction-filter-field">
+                <select
+                  aria-label="Filter by account"
+                  value={draftFilters.accountId}
+                  onChange={(event) =>
+                    setDraftFilters({ ...draftFilters, accountId: event.target.value })
+                  }
+                >
+                  <option value="">All accounts</option>
+                  {activeAccounts.map((account) => (
+                    <option value={account.id} key={account.id}>
+                      {account.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
             </label>
-            <label className="transaction-filter-field date-filter-field">
-              <span className="sr-only">From date</span>
-              <input
-                type="date"
-                aria-label="From date"
-                value={draftFilters.from}
-                onChange={(event) => setDraftFilters({ ...draftFilters, from: event.target.value })}
-              />
+            <label className="transaction-filter-group">
+              <span className="transaction-filter-label">From date</span>
+              <span className="transaction-filter-field date-filter-field">
+                <input
+                  type="date"
+                  aria-label="From date"
+                  value={draftFilters.from}
+                  onChange={(event) =>
+                    setDraftFilters({ ...draftFilters, from: event.target.value })
+                  }
+                />
+              </span>
             </label>
-            <label className="transaction-filter-field date-filter-field">
-              <span className="sr-only">To date</span>
-              <input
-                type="date"
-                aria-label="To date"
-                value={draftFilters.to}
-                onChange={(event) => setDraftFilters({ ...draftFilters, to: event.target.value })}
-              />
+            <label className="transaction-filter-group">
+              <span className="transaction-filter-label">To date</span>
+              <span className="transaction-filter-field date-filter-field">
+                <input
+                  type="date"
+                  aria-label="To date"
+                  value={draftFilters.to}
+                  onChange={(event) => setDraftFilters({ ...draftFilters, to: event.target.value })}
+                />
+              </span>
             </label>
+            {(hasDraftFilters || hasActiveFilters) && (
+              <div className="transaction-filter-footer">
+                <button className="transaction-filter-clear" type="button" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              </div>
+            )}
           </div>
         </form>
 

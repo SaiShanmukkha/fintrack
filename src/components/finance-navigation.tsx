@@ -14,6 +14,7 @@ const navItems = [
   { label: 'Recurring', icon: 'calendar', href: '/recurring' },
   { label: 'Loans', icon: 'credit-card', href: '/loans' },
   { label: 'Reports', icon: 'chart', href: '/reports' },
+  { label: 'Settings', icon: 'settings', href: '/settings' },
 ] as const;
 
 function SidebarItems({ compact = false }: { compact?: boolean }) {
@@ -75,7 +76,7 @@ export function FinanceSidebar() {
           aria-pressed={collapsed}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          <DashboardIcon name={collapsed ? 'chevron-right' : 'chevron-left'} size={17} />
+          <DashboardIcon name="chevron-left" size={16} />
         </button>
       </div>
 
