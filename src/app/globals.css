@@ -4925,6 +4925,10 @@ textarea:focus-visible {
   border-color: var(--line);
   background: linear-gradient(140deg, #1b2820, #18241d);
 }
+:root[data-theme='dark'] .help-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 :root[data-theme='dark'] input,
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea,

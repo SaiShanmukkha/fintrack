@@ -1,4 +1,5 @@
 import { Dashboard } from '@/components/dashboard';
+import { PageLoading } from '@/components/page-loading';
 import { PublicHome } from '@/components/public-home';
 import { isFinanceAuthConfigured } from '@/auth-config';
 import { connection } from 'next/server';
@@ -32,7 +33,7 @@ function hasCiTestSession(): boolean {
 export default function Home() {
   if (hasCiTestSession()) {
     return (
-      <Suspense fallback={<PublicHome />}>
+      <Suspense fallback={<PageLoading />}>
         <Dashboard />
       </Suspense>
     );
@@ -40,7 +41,7 @@ export default function Home() {
   if (!isFinanceAuthConfigured()) return <PublicHome />;
 
   return (
-    <Suspense fallback={<PublicHome />}>
+    <Suspense fallback={<PageLoading />}>
       <AuthenticatedHome />
     </Suspense>
   );
