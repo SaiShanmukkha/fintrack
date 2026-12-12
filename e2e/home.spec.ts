@@ -385,7 +385,9 @@ test('loan payments split interest from principal and update the cash account', 
   await expect(accountCard.locator('.account-card-bottom strong')).toHaveText('$880.00');
 });
 
-test('reports show real ledger analytics and allow period selection', async ({ page }) => {
+test('reports show real ledger analytics, interactive charts, and multi-source filters', async ({
+  page,
+}) => {
   await page.goto('/reports');
   await expect(page.getByRole('heading', { name: 'Reports & analytics' })).toBeVisible();
   await expect(page.getByText('Preparing your report')).toBeHidden();
@@ -395,6 +397,28 @@ test('reports show real ledger analytics and allow period selection', async ({ p
   await page.getByRole('combobox', { name: 'Reporting period' }).selectOption('last-3-months');
   await expect(page.getByText(/\d{4}/).first()).toBeVisible();
   await expect(page.getByText(/Each currency is reported separately/)).toBeVisible();
+
+  // Interactive chart mode switches
+  await page.getByRole('tab', { name: 'Trend Lines' }).first().click();
+  await expect(page.getByRole('tab', { name: 'Trend Lines' }).first()).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByRole('tab', { name: 'Cumulative Net' }).first().click();
+  await expect(page.getByRole('tab', { name: 'Cumulative Net' }).first()).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  // Multi-source filter drawer
+  await page.getByRole('button', { name: /sources & filters/i }).click();
+  await page.locator('.bi-slicer-drawer').getByRole('button', { name: 'Expenses' }).click();
+  await expect(page.locator('.bi-slicer-toggle .transaction-filter-count')).toHaveText('1');
+  await page.getByRole('button', { name: 'Reset all filters' }).click();
+
+  // Dashboard lens tabs
+  await page.getByRole('tab', { name: 'Account comparison' }).click();
+  await expect(page.getByRole('heading', { name: 'Cash flow by account' }).first()).toBeVisible();
 });
 
 test('profile menu opens the profile page and moves sign out into the dropdown', async ({

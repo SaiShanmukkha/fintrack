@@ -1,16 +1,53 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { useToast } from '@/components/toast-provider';
+import {
+  AccountComparisonChart,
+  CashFlowChart,
+  DonutBreakdownChart,
+  WeekdaySpendChart,
+  type DonutSlice,
+} from '@/components/bi-charts';
 import { formatMoney } from '@/lib/format-money';
-import type { FinancialReport, ReportPeriod } from './report-types';
+import type {
+  CurrencyReport,
+  FinancialReport,
+  ReportFlowType,
+  ReportGranularity,
+  ReportPeriod,
+} from './report-types';
 
 const periodOptions: { value: ReportPeriod; label: string }[] = [
   { value: 'this-month', label: 'This month' },
   { value: 'last-3-months', label: 'Last 3 months' },
+  { value: 'last-6-months', label: 'Last 6 months' },
   { value: 'last-12-months', label: 'Last 12 months' },
   { value: 'year-to-date', label: 'Year to date' },
+  { value: 'custom', label: 'Custom range' },
 ];
+
+const flowTypeOptions: { value: ReportFlowType; label: string }[] = [
+  { value: 'income', label: 'Income' },
+  { value: 'expense', label: 'Expenses' },
+  { value: 'refund', label: 'Refunds' },
+  { value: 'loan-payment', label: 'Loan payments' },
+];
+
+type BiLens = 'overview' | 'spending' | 'accounts';
+
+function localDateString(date: Date): string {
+  const offset = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+}
+
+function defaultCustomStart(): string {
+  const date = new Date();
+  date.setDate(date.getDate() - 30);
+  return localDateString(date);
+}
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat('en-US', {
@@ -37,126 +74,393 @@ function money(amount: number, currency: string): string {
   return formatMoney(amount, currency);
 }
 
-function CurrencySection({ data }: { data: FinancialReport['currencies'][number] }) {
-  const topSpending = data.spendingByCategory.slice(0, 6);
-  const topIncome = data.incomeByCategory.slice(0, 4);
-  const maxSpending = Math.max(0, ...topSpending.map((category) => category.amountMinorUnits));
+function DeltaBadge({
+  deltaPercent,
+  invertGood = false,
+}: {
+  deltaPercent: number | null;
+  invertGood?: boolean;
+}) {
+  if (deltaPercent === null) return null;
+  const isUp = deltaPercent > 0;
+  const isFlat = deltaPercent === 0;
+  const isGood = isFlat ? true : invertGood ? !isUp : isUp;
+  const sign = isUp ? '+' : '';
+  return (
+    <span className={`bi-delta-pill ${isFlat ? 'is-flat' : isGood ? 'is-good' : 'is-warn'}`}>
+      {sign}
+      {deltaPercent.toFixed(1)}% vs prior
+    </span>
+  );
+}
+
+function csvEscape(value: string): string {
+  if (value.includes(',') || value.includes('"') || value.includes('\n')) {
+    return `"${value.replaceAll('"', '""')}"`;
+  }
+  return value;
+}
+
+function exportCurrencyCsv(report: FinancialReport, data: CurrencyReport) {
+  const lines: string[] = [
+    `FinTrack Analytics Export (${data.currency})`,
+    `Range,${report.from} to ${report.through}`,
+    '',
+    'Period,Income,Net Expenses,Loan Payments,Net Cash Flow,Cumulative Net',
+    ...data.series.map((row) =>
+      [
+        csvEscape(row.label),
+        csvEscape(money(row.incomeMinorUnits, data.currency)),
+        csvEscape(money(row.netExpenseMinorUnits, data.currency)),
+        csvEscape(money(row.loanPaymentMinorUnits, data.currency)),
+        csvEscape(money(row.netCashFlowMinorUnits, data.currency)),
+        csvEscape(money(row.cumulativeNetMinorUnits, data.currency)),
+      ].join(','),
+    ),
+    '',
+    'Category Spending,Net Amount,Gross Amount,Refunds,Share %,Transactions',
+    ...data.spendingByCategory.map((cat) =>
+      [
+        csvEscape(cat.categoryName),
+        csvEscape(money(cat.amountMinorUnits, data.currency)),
+        csvEscape(money(cat.grossExpenseMinorUnits, data.currency)),
+        csvEscape(money(cat.refundMinorUnits, data.currency)),
+        `${cat.sharePercent.toFixed(1)}%`,
+        String(cat.transactionCount),
+      ].join(','),
+    ),
+  ];
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `fintrack-analytics-${data.currency.toLowerCase()}-${report.from}-to-${report.through}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function CurrencySection({
+  report,
+  data,
+  lens,
+  selectedAccountIds,
+  selectedCategoryIds,
+  onToggleAccount,
+  onToggleCategory,
+  onExportCsv,
+}: {
+  report: FinancialReport;
+  data: CurrencyReport;
+  lens: BiLens;
+  selectedAccountIds: string[];
+  selectedCategoryIds: string[];
+  onToggleAccount: (id: string) => void;
+  onToggleCategory: (id: string) => void;
+  onExportCsv: (currencyData: CurrencyReport) => void;
+}) {
+  const spendingSlices: DonutSlice[] = data.spendingByCategory.map((category) => ({
+    id: category.categoryId,
+    label: category.categoryName,
+    amountMinorUnits: category.amountMinorUnits,
+    sharePercent: category.sharePercent,
+    count: category.transactionCount,
+    color: category.color,
+    sublabel:
+      category.refundMinorUnits > 0
+        ? `After ${money(category.refundMinorUnits, data.currency)} refunded`
+        : `${category.transactionCount} ${category.transactionCount === 1 ? 'tx' : 'txs'}`,
+  }));
+
+  const incomeSlices: DonutSlice[] = data.incomeByCategory.map((category) => ({
+    id: category.categoryId,
+    label: category.categoryName,
+    amountMinorUnits: category.amountMinorUnits,
+    sharePercent: category.sharePercent,
+    count: category.transactionCount,
+    color: category.color,
+    sublabel: `${category.transactionCount} ${category.transactionCount === 1 ? 'tx' : 'txs'}`,
+  }));
+
+  const balanceSlices: DonutSlice[] = (() => {
+    const positiveAccounts = data.byAccount.filter((acc) => acc.currentBalanceMinorUnits > 0);
+    const total = positiveAccounts.reduce((sum, acc) => sum + acc.currentBalanceMinorUnits, 0);
+    return positiveAccounts.map((acc, index) => ({
+      id: acc.accountId,
+      label: acc.accountName,
+      amountMinorUnits: acc.currentBalanceMinorUnits,
+      sharePercent: total > 0 ? Math.round((acc.currentBalanceMinorUnits / total) * 1000) / 10 : 0,
+      count: acc.transactionCount,
+      color: ['green', 'blue', 'purple', 'orange', 'yellow', 'pink'][index % 6],
+      sublabel: acc.accountType,
+    }));
+  })();
+
+  const loanPrincipalShare =
+    data.loanPaymentMinorUnits > 0
+      ? Math.round((data.loanPrincipalMinorUnits / data.loanPaymentMinorUnits) * 100)
+      : 0;
 
   return (
     <section className="report-currency-section" aria-labelledby={`report-${data.currency}`}>
       <div className="report-currency-heading">
         <div>
-          <p className="eyebrow">CURRENCY REPORT</p>
+          <p className="eyebrow">CURRENCY WORKSPACE</p>
           <h2 id={`report-${data.currency}`}>
             {data.currency} <span>{currencyName(data.currency)}</span>
           </h2>
         </div>
-        <div className="report-balance">
-          <span>Current active account balance</span>
-          <strong>{money(data.currentBalanceMinorUnits, data.currency)}</strong>
+        <div className="bi-currency-head-right">
+          <div className="report-balance">
+            <span>
+              {selectedAccountIds.length > 0
+                ? `Selected accounts balance (${selectedAccountIds.length})`
+                : 'Current active account balance'}
+            </span>
+            <strong>{money(data.currentBalanceMinorUnits, data.currency)}</strong>
+          </div>
+          <button
+            type="button"
+            className="filter-button bi-export-btn"
+            onClick={() => onExportCsv(data)}
+            aria-label={`Export ${data.currency} analytics CSV`}
+          >
+            <DashboardIcon name="download" size={14} />
+            Export CSV
+          </button>
         </div>
       </div>
 
-      <div className="report-summary-grid" aria-label={`${data.currency} report summary`}>
+      {/* KPI Cards with Period-over-Period Deltas */}
+      <div
+        className="report-summary-grid bi-kpi-grid"
+        aria-label={`${data.currency} report summary`}
+      >
         <article className="report-metric income-card">
-          <span>Income</span>
+          <div className="bi-kpi-top">
+            <span>Income</span>
+            <DeltaBadge deltaPercent={data.comparison.incomeDeltaPercent} />
+          </div>
           <strong>{money(data.incomeMinorUnits, data.currency)}</strong>
+          <small>Prior: {money(data.comparison.previousIncomeMinorUnits, data.currency)}</small>
         </article>
+
         <article className="report-metric spending-card">
-          <span>Gross expenses</span>
-          <strong>{money(data.grossExpenseMinorUnits, data.currency)}</strong>
+          <div className="bi-kpi-top">
+            <span>Net expenses</span>
+            <DeltaBadge deltaPercent={data.comparison.expenseDeltaPercent} invertGood />
+          </div>
+          <strong>{money(data.netExpenseMinorUnits, data.currency)}</strong>
+          <small>
+            Gross {money(data.grossExpenseMinorUnits, data.currency)}
+            {data.refundMinorUnits > 0
+              ? ` · −${money(data.refundMinorUnits, data.currency)} refunds`
+              : ''}
+          </small>
         </article>
-        <article className="report-metric refund-card">
-          <span>Refunds</span>
-          <strong>{money(data.refundMinorUnits, data.currency)}</strong>
+
+        <article className="report-metric net-card">
+          <div className="bi-kpi-top">
+            <span>Net cash flow</span>
+            <DeltaBadge deltaPercent={data.comparison.netCashFlowDeltaPercent} />
+          </div>
+          <strong>{money(data.netCashFlowMinorUnits, data.currency)}</strong>
+          <small>
+            {data.savingsRatePercent !== null
+              ? `Savings rate: ${data.savingsRatePercent.toFixed(1)}%`
+              : 'Income + refunds − expenses − loans'}
+          </small>
         </article>
+
         <article className="report-metric loan-card-metric">
-          <span>Loan payments</span>
+          <div className="bi-kpi-top">
+            <span>Loan payments</span>
+          </div>
           <strong>{money(data.loanPaymentMinorUnits, data.currency)}</strong>
           <small>
             Principal {money(data.loanPrincipalMinorUnits, data.currency)} · interest{' '}
             {money(data.loanInterestMinorUnits, data.currency)}
           </small>
         </article>
-        <article className="report-metric net-card">
-          <span>Net cash flow</span>
-          <strong>{money(data.netCashFlowMinorUnits, data.currency)}</strong>
-          <small>Income + refunds − expenses − loan payments</small>
+
+        <article className="report-metric refund-card">
+          <div className="bi-kpi-top">
+            <span>Spending pace</span>
+          </div>
+          <strong>{money(data.averageMonthlySpendMinorUnits, data.currency)}</strong>
+          <small>
+            Avg / month · {money(data.averageDailySpendMinorUnits, data.currency)} / day ·{' '}
+            {data.transactionCount} tx
+          </small>
         </article>
       </div>
 
-      <div className="report-detail-grid">
-        <article className="panel report-panel">
+      {/* Interactive Time-Series Chart */}
+      {(lens === 'overview' || lens === 'spending') && (
+        <article className="panel report-panel bi-hero-chart-panel">
           <div className="panel-heading">
             <div>
-              <h3>Spending by category</h3>
-              <p>Refunds are subtracted from the original expense category.</p>
+              <h3>Cash flow trends ({report.granularity})</h3>
+              <p>
+                Hover any period to inspect inflows, spending, loans, net cash flow, and cumulative
+                running balance. Toggle chart modes or series below.
+              </p>
             </div>
             <DashboardIcon name="chart" size={18} />
           </div>
-          {topSpending.length ? (
-            <div className="report-category-list">
-              {topSpending.map((category) => (
-                <div className="report-category" key={category.categoryId}>
-                  <div className="report-category-label">
-                    <span>{category.categoryName}</span>
-                    <strong>{money(category.amountMinorUnits, data.currency)}</strong>
-                  </div>
-                  <div
-                    className="report-category-track"
-                    role="progressbar"
-                    aria-label={`${category.categoryName} share of top category spending`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={
-                      maxSpending > 0
-                        ? Math.round((category.amountMinorUnits / maxSpending) * 100)
-                        : 0
-                    }
-                  >
-                    <i
-                      style={{
-                        width: `${maxSpending > 0 ? Math.max(0, (category.amountMinorUnits / maxSpending) * 100) : 0}%`,
-                      }}
-                    />
-                  </div>
-                  {category.refundMinorUnits > 0 && (
-                    <small>
-                      {money(category.grossExpenseMinorUnits, data.currency)} before{' '}
-                      {money(category.refundMinorUnits, data.currency)} in refunds
-                    </small>
-                  )}
+          <CashFlowChart series={data.series} currency={data.currency} />
+        </article>
+      )}
+
+      {/* Donut Charts Row: Spending Mix & Income Mix */}
+      {(lens === 'overview' || lens === 'spending') && (
+        <div className="report-detail-grid">
+          <article className="panel report-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Spending by category</h3>
+                <p>Click any slice or category to cross-filter the dashboard.</p>
+              </div>
+              <DashboardIcon name="receipt" size={18} />
+            </div>
+            <DonutBreakdownChart
+              slices={spendingSlices}
+              currency={data.currency}
+              totalLabel="Net spending"
+              emptyMessage="No categorized expenses in this filtered range."
+              selectedIds={selectedCategoryIds}
+              onToggleSelect={onToggleCategory}
+            />
+          </article>
+
+          <article className="panel report-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Income sources</h3>
+                <p>Click any source to isolate its inflows across all charts.</p>
+              </div>
+              <DashboardIcon name="briefcase" size={18} />
+            </div>
+            <DonutBreakdownChart
+              slices={incomeSlices}
+              currency={data.currency}
+              totalLabel="Total income"
+              emptyMessage="No categorized income in this filtered range."
+              selectedIds={selectedCategoryIds}
+              onToggleSelect={onToggleCategory}
+            />
+          </article>
+        </div>
+      )}
+
+      {/* Spending Deep-Dive Row: Weekday Heatmap & Top Expenses */}
+      {(lens === 'overview' || lens === 'spending') && (
+        <div className="report-detail-grid">
+          <article className="panel report-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Spending by day of week</h3>
+                <p>Discover which weekdays drive the most spending volume.</p>
+              </div>
+              <DashboardIcon name="calendar" size={18} />
+            </div>
+            <WeekdaySpendChart days={data.weekdaySpending} currency={data.currency} />
+          </article>
+
+          <article className="panel report-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Top expenses</h3>
+                <p>Largest individual outlays in the selected scope. Click to inspect details.</p>
+              </div>
+              <DashboardIcon name="activity" size={18} />
+            </div>
+            {data.topExpenses.length > 0 ? (
+              <ul className="bi-top-expense-list">
+                {data.topExpenses.map((tx) => (
+                  <li key={tx.id}>
+                    <Link href={`/transactions/${tx.id}`} className="bi-top-expense-row">
+                      <div className="bi-top-expense-copy">
+                        <strong>{tx.description}</strong>
+                        <small>
+                          {formatDate(tx.transactionDate)} · {tx.accountName}
+                          {tx.categoryName ? ` · ${tx.categoryName}` : ''}
+                        </small>
+                      </div>
+                      <span className="bi-top-expense-amount">
+                        {money(tx.amountMinorUnits, data.currency)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="report-empty-inline">No expenses in this filtered range.</p>
+            )}
+          </article>
+        </div>
+      )}
+
+      {/* Account Comparison & Balance Distribution */}
+      {(lens === 'overview' || lens === 'accounts') && (
+        <div className="report-detail-grid">
+          <article className="panel report-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Cash flow by account</h3>
+                <p>
+                  Compare inflows and outflows across accounts. Click an account name to filter.
+                </p>
+              </div>
+              <DashboardIcon name="wallet" size={18} />
+            </div>
+            <AccountComparisonChart
+              accounts={data.byAccount}
+              currency={data.currency}
+              selectedAccountIds={selectedAccountIds}
+              onToggleAccount={onToggleAccount}
+            />
+          </article>
+
+          <article className="panel report-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Balance distribution</h3>
+                <p>Positive balance allocation across selected {data.currency} accounts.</p>
+              </div>
+              <DashboardIcon name="credit-card" size={18} />
+            </div>
+            <DonutBreakdownChart
+              slices={balanceSlices}
+              currency={data.currency}
+              totalLabel="Positive balances"
+              emptyMessage="No positive account balances in this currency."
+              selectedIds={selectedAccountIds}
+              onToggleSelect={onToggleAccount}
+            />
+            {data.loanPaymentMinorUnits > 0 && (
+              <div className="bi-loan-split-box">
+                <div className="bi-loan-split-head">
+                  <strong>Loan repayment split</strong>
+                  <small>
+                    {loanPrincipalShare}% principal · {100 - loanPrincipalShare}% interest
+                  </small>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <p className="report-empty-inline">No categorized expenses in this period.</p>
-          )}
-        </article>
+                <div
+                  className="bi-loan-split-track"
+                  aria-label="Loan principal versus interest split"
+                >
+                  <i style={{ width: `${loanPrincipalShare}%` }} />
+                </div>
+              </div>
+            )}
+          </article>
+        </div>
+      )}
 
-        <article className="panel report-panel">
-          <div className="panel-heading">
-            <div>
-              <h3>Income sources</h3>
-              <p>Income by category for the selected period.</p>
-            </div>
-            <DashboardIcon name="briefcase" size={18} />
-          </div>
-          {topIncome.length ? (
-            <ul className="report-income-list">
-              {topIncome.map((category) => (
-                <li key={category.categoryId}>
-                  <span>{category.categoryName}</span>
-                  <strong>{money(category.amountMinorUnits, data.currency)}</strong>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="report-empty-inline">No categorized income in this period.</p>
-          )}
-        </article>
-      </div>
-
+      {/* Monthly Cash Flow Audit Table */}
       <article className="panel report-panel report-trend-panel">
         <div className="panel-heading">
           <div>
@@ -201,10 +505,46 @@ function CurrencySection({ data }: { data: FinancialReport['currencies'][number]
 }
 
 export function ReportManagement() {
-  const [period, setPeriod] = useState<ReportPeriod>('this-month');
+  const toast = useToast();
+  const [period, setPeriod] = useState<ReportPeriod>('last-3-months');
+  const [customFrom, setCustomFrom] = useState(defaultCustomStart);
+  const [customTo, setCustomTo] = useState(() => localDateString(new Date()));
+  const [granularity, setGranularity] = useState<ReportGranularity | 'auto'>('auto');
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  const [selectedTypes, setSelectedTypes] = useState<ReportFlowType[]>([]);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [selectedCurrency, setSelectedCurrency] = useState<string>('ALL');
+  const [lens, setLens] = useState<BiLens>('overview');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
   const [report, setReport] = useState<FinancialReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const queryString = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set('period', period);
+    if (period === 'custom') {
+      params.set('from', customFrom);
+      params.set('to', customTo);
+    }
+    if (granularity !== 'auto') params.set('granularity', granularity);
+    if (selectedAccountIds.length > 0) params.set('accountIds', selectedAccountIds.join(','));
+    if (selectedCategoryIds.length > 0) params.set('categoryIds', selectedCategoryIds.join(','));
+    if (selectedTypes.length > 0) params.set('types', selectedTypes.join(','));
+    if (includeArchived) params.set('includeArchived', 'true');
+    return params.toString();
+  }, [
+    period,
+    customFrom,
+    customTo,
+    granularity,
+    selectedAccountIds,
+    selectedCategoryIds,
+    selectedTypes,
+    includeArchived,
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -212,7 +552,7 @@ export function ReportManagement() {
       setIsLoading(true);
       setError('');
       try {
-        const response = await fetch(`/api/reports?period=${period}`, {
+        const response = await fetch(`/api/reports?${queryString}`, {
           signal: controller.signal,
         });
         const body = await response.json();
@@ -228,32 +568,359 @@ export function ReportManagement() {
     }
     void loadReport();
     return () => controller.abort();
-  }, [period]);
+  }, [queryString]);
+
+  function toggleAccount(id: string) {
+    setSelectedAccountIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  }
+
+  function toggleCategory(id: string) {
+    setSelectedCategoryIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  }
+
+  function toggleType(type: ReportFlowType) {
+    setSelectedTypes((current) =>
+      current.includes(type) ? current.filter((item) => item !== type) : [...current, type],
+    );
+  }
+
+  function resetAllFilters() {
+    setSelectedAccountIds([]);
+    setSelectedCategoryIds([]);
+    setSelectedTypes([]);
+    setIncludeArchived(false);
+    setGranularity('auto');
+    setSelectedCurrency('ALL');
+    toast.info({
+      title: 'Filters reset',
+      description: 'Showing all active sources and categories.',
+    });
+  }
+
+  const activeFilterCount =
+    selectedAccountIds.length +
+    selectedCategoryIds.length +
+    selectedTypes.length +
+    (includeArchived ? 1 : 0) +
+    (granularity !== 'auto' ? 1 : 0);
+
+  const availableAccounts = useMemo(() => report?.availableAccounts ?? [], [report]);
+  const availableCategories = useMemo(() => report?.availableCategories ?? [], [report]);
+  const visibleCurrencies = useMemo(() => {
+    if (!report) return [];
+    if (selectedCurrency === 'ALL') return report.currencies;
+    const match = report.currencies.filter((c) => c.currency === selectedCurrency);
+    return match.length > 0 ? match : report.currencies;
+  }, [report, selectedCurrency]);
+
+  const accountNameById = useMemo(
+    () => new Map(availableAccounts.map((a) => [a.id, a.name])),
+    [availableAccounts],
+  );
+  const categoryNameById = useMemo(
+    () => new Map(availableCategories.map((c) => [c.id, c.name])),
+    [availableCategories],
+  );
 
   return (
-    <div className="management-page reports-page">
+    <div className="management-page reports-page bi-page">
       <div className="management-heading reports-heading">
         <div>
-          <p className="eyebrow">YOUR MONEY, IN CONTEXT</p>
+          <p className="eyebrow">PERSONAL FINANCE BI STUDIO</p>
           <h1>Reports &amp; analytics</h1>
           <p className="heading-subtitle">
-            Understand income, spending, refunds, and loan payments without mixing currencies.
+            Slice cash flow, spending trends, accounts, and categories with interactive charts and
+            multi-source filters.
           </p>
         </div>
-        <label className="report-period-select">
-          <span>Reporting period</span>
-          <select
-            value={period}
-            onChange={(event) => setPeriod(event.target.value as ReportPeriod)}
-          >
-            {periodOptions.map((option) => (
-              <option value={option.value} key={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="bi-header-controls">
+          <label className="report-period-select">
+            <span>Reporting period</span>
+            <select
+              value={period}
+              onChange={(event) => setPeriod(event.target.value as ReportPeriod)}
+            >
+              {periodOptions.map((option) => (
+                <option value={option.value} key={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
+
+      {/* BI Studio Toolbar: Lenses, Granularity, Custom Range, Multi-Source Filter Toggle */}
+      <section className="panel bi-control-panel" aria-label="Analytics controls and filters">
+        <div className="bi-control-row">
+          <div className="segmented-tabs" role="tablist" aria-label="Dashboard view">
+            {(
+              [
+                ['overview', 'Full overview'],
+                ['spending', 'Spending deep-dive'],
+                ['accounts', 'Account comparison'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={lens === id}
+                className={`segmented-tab ${lens === id ? 'is-active' : ''}`}
+                onClick={() => setLens(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="bi-control-right">
+            <div className="segmented-tabs" role="group" aria-label="Time granularity">
+              {(
+                [
+                  ['auto', 'Auto'],
+                  ['daily', 'Daily'],
+                  ['weekly', 'Weekly'],
+                  ['monthly', 'Monthly'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`segmented-tab ${granularity === value ? 'is-active' : ''}`}
+                  onClick={() => setGranularity(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {report && report.currencies.length > 1 && (
+              <select
+                aria-label="Filter by currency"
+                className="bi-currency-select"
+                value={selectedCurrency}
+                onChange={(event) => setSelectedCurrency(event.target.value)}
+              >
+                <option value="ALL">All currencies ({report.currencies.length})</option>
+                {report.currencies.map((c) => (
+                  <option key={c.currency} value={c.currency}>
+                    {c.currency}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              className={`transaction-filter-toggle bi-slicer-toggle ${filtersOpen || activeFilterCount > 0 ? 'is-active' : ''}`}
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <DashboardIcon name="sliders" size={14} />
+              Sources &amp; filters
+              {activeFilterCount > 0 && (
+                <span className="transaction-filter-count">{activeFilterCount}</span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {period === 'custom' && (
+          <div className="bi-custom-dates">
+            <label className="form-field">
+              <span>From date</span>
+              <input
+                type="date"
+                value={customFrom}
+                max={customTo}
+                onChange={(event) => setCustomFrom(event.target.value)}
+              />
+            </label>
+            <label className="form-field">
+              <span>To date</span>
+              <input
+                type="date"
+                value={customTo}
+                min={customFrom}
+                max={localDateString(new Date())}
+                onChange={(event) => setCustomTo(event.target.value)}
+              />
+            </label>
+          </div>
+        )}
+
+        {filtersOpen && (
+          <div className="bi-slicer-drawer">
+            <div className="bi-slicer-group">
+              <div className="bi-slicer-group-head">
+                <strong>Flow types</strong>
+                {selectedTypes.length > 0 && (
+                  <button
+                    type="button"
+                    className="transaction-filter-clear"
+                    onClick={() => setSelectedTypes([])}
+                  >
+                    All types
+                  </button>
+                )}
+              </div>
+              <div className="bi-chip-grid">
+                {flowTypeOptions.map((option) => {
+                  const active = selectedTypes.includes(option.value);
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`bi-filter-chip ${active ? 'is-selected' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => toggleType(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="bi-slicer-group">
+              <div className="bi-slicer-group-head">
+                <strong>Accounts ({selectedAccountIds.length || 'All'})</strong>
+                <div className="bi-slicer-group-actions">
+                  <label className="bi-inline-check">
+                    <input
+                      type="checkbox"
+                      checked={includeArchived}
+                      onChange={(event) => setIncludeArchived(event.target.checked)}
+                    />
+                    Include archived
+                  </label>
+                  {selectedAccountIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="transaction-filter-clear"
+                      onClick={() => setSelectedAccountIds([])}
+                    >
+                      All accounts
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="bi-chip-grid">
+                {availableAccounts
+                  .filter((account) => includeArchived || !account.archived)
+                  .map((account) => {
+                    const active = selectedAccountIds.includes(account.id);
+                    return (
+                      <button
+                        key={account.id}
+                        type="button"
+                        className={`bi-filter-chip ${active ? 'is-selected' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => toggleAccount(account.id)}
+                      >
+                        <span>{account.name}</span>
+                        <small>{account.currency}</small>
+                      </button>
+                    );
+                  })}
+                {availableAccounts.length === 0 && (
+                  <span className="bi-slicer-empty">No accounts created yet.</span>
+                )}
+              </div>
+            </div>
+
+            <div className="bi-slicer-group">
+              <div className="bi-slicer-group-head">
+                <strong>Categories ({selectedCategoryIds.length || 'All'})</strong>
+                {selectedCategoryIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="transaction-filter-clear"
+                    onClick={() => setSelectedCategoryIds([])}
+                  >
+                    All categories
+                  </button>
+                )}
+              </div>
+              <div className="bi-chip-grid">
+                {availableCategories
+                  .filter((cat) => includeArchived || !cat.archived)
+                  .map((category) => {
+                    const active = selectedCategoryIds.includes(category.id);
+                    return (
+                      <button
+                        key={category.id}
+                        type="button"
+                        className={`bi-filter-chip ${active ? 'is-selected' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => toggleCategory(category.id)}
+                      >
+                        <span>{category.name}</span>
+                        <small>{category.type}</small>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {activeFilterCount > 0 && (
+              <div className="bi-slicer-footer">
+                <button
+                  type="button"
+                  className="transaction-filter-clear"
+                  onClick={resetAllFilters}
+                >
+                  Reset all filters
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Active Cross-Filter Chips */}
+        {activeFilterCount > 0 && !filtersOpen && (
+          <div className="bi-active-chips" aria-label="Active filters">
+            {selectedAccountIds.map((id) => (
+              <button
+                key={`acc-${id}`}
+                type="button"
+                className="bi-active-chip"
+                onClick={() => toggleAccount(id)}
+              >
+                Account: {accountNameById.get(id) ?? 'Selected'} ×
+              </button>
+            ))}
+            {selectedCategoryIds.map((id) => (
+              <button
+                key={`cat-${id}`}
+                type="button"
+                className="bi-active-chip"
+                onClick={() => toggleCategory(id)}
+              >
+                Category: {categoryNameById.get(id) ?? 'Selected'} ×
+              </button>
+            ))}
+            {selectedTypes.map((t) => (
+              <button
+                key={`type-${t}`}
+                type="button"
+                className="bi-active-chip"
+                onClick={() => toggleType(t)}
+              >
+                Type: {t} ×
+              </button>
+            ))}
+            <button type="button" className="transaction-filter-clear" onClick={resetAllFilters}>
+              Clear all
+            </button>
+          </div>
+        )}
+      </section>
 
       <div className="management-note">
         <span className="sample-dot" />{' '}
@@ -273,12 +940,28 @@ export function ReportManagement() {
         <div className="empty-state panel" role="status">
           <span className="loading-orbit" />
           <strong>Preparing your report</strong>
-          <p>Summing ledger activity by currency and category...</p>
+          <p>Aggregating multi-source trends, categories, and period comparisons...</p>
         </div>
-      ) : report?.currencies.length ? (
+      ) : visibleCurrencies.length && report ? (
         <div className="report-currency-list">
-          {report.currencies.map((currency) => (
-            <CurrencySection data={currency} key={currency.currency} />
+          {visibleCurrencies.map((currency) => (
+            <CurrencySection
+              key={currency.currency}
+              report={report}
+              data={currency}
+              lens={lens}
+              selectedAccountIds={selectedAccountIds}
+              selectedCategoryIds={selectedCategoryIds}
+              onToggleAccount={toggleAccount}
+              onToggleCategory={toggleCategory}
+              onExportCsv={(currencyData) => {
+                exportCurrencyCsv(report, currencyData);
+                toast.success({
+                  title: 'Analytics exported',
+                  description: `Downloaded ${currencyData.currency} CSV for ${report.from} to ${report.through}.`,
+                });
+              }}
+            />
           ))}
         </div>
       ) : (
@@ -286,10 +969,17 @@ export function ReportManagement() {
           <span className="empty-icon">
             <DashboardIcon name="chart" size={22} />
           </span>
-          <strong>No account activity to report yet</strong>
+          <strong>No matching analytics data</strong>
           <p>
-            Add an account and record income, expenses, or loan payments to see your trends here.
+            {activeFilterCount > 0
+              ? 'No transactions or accounts matched your current filter selection.'
+              : 'Add an account and record income, expenses, or loan payments to see your trends here.'}
           </p>
+          {activeFilterCount > 0 && (
+            <button type="button" className="primary-button" onClick={resetAllFilters}>
+              Reset filters
+            </button>
+          )}
         </div>
       )}
 

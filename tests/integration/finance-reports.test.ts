@@ -201,5 +201,33 @@ describe('financial reports against MongoDB', () => {
         }),
       ]),
     );
+    expect(usd?.savingsRatePercent).toBe(65);
+    expect(usd?.byAccount.length).toBeGreaterThanOrEqual(2);
+    expect(usd?.topExpenses[0]).toMatchObject({
+      description: 'Groceries',
+      amountMinorUnits: 30_000,
+    });
+    expect(usd?.weekdaySpending).toHaveLength(7);
+    expect(report.availableAccounts.length).toBeGreaterThanOrEqual(3);
+
+    const filtered = await getFinancialReport(
+      ownerId,
+      {
+        period: 'this-month',
+        granularity: 'daily',
+        accountIds: [usdAccount.id],
+        types: ['expense', 'refund'],
+      },
+      now,
+    );
+    expect(filtered.currencies.map((item) => item.currency)).toEqual(['USD']);
+    expect(filtered.currencies[0]).toMatchObject({
+      incomeMinorUnits: 0,
+      grossExpenseMinorUnits: 30_000,
+      refundMinorUnits: 5_000,
+      netExpenseMinorUnits: 25_000,
+      loanPaymentMinorUnits: 0,
+    });
+    expect(filtered.granularity).toBe('daily');
   });
 });
