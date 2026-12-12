@@ -138,7 +138,7 @@ test('an account can be added and archived', async ({ page }) => {
   const card = page.locator('.account-card').filter({ hasText: accountName });
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Archive account' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archive account' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Archive account' }).click();
   await expect(page.locator('.toast-card').getByText(`${accountName} was archived.`)).toBeVisible();
 });
 
@@ -153,7 +153,7 @@ test('a category can be added and archived', async ({ page }) => {
   await page.getByRole('button', { name: /create category/i }).click();
   await expect(page.getByText(categoryName, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Archive ${categoryName}` }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archive category' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Archive category' }).click();
   await expect(
     page.locator('.toast-card').getByText(`${categoryName} was archived.`),
   ).toBeVisible();
@@ -262,7 +262,9 @@ test('income, expenses, and transfers update account balances', async ({ page })
 });
 
 test('a recurring payment is recorded once and advances its due date', async ({ page }) => {
-  const checkingName = `Recurring checking ${Date.now()}`;
+  const uniqueSuffix = Date.now();
+  const checkingName = `Recurring checking ${uniqueSuffix}`;
+  const scheduleName = `Playwright rent ${uniqueSuffix}`;
   await page.goto('/accounts');
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(checkingName);
@@ -282,23 +284,23 @@ test('a recurring payment is recorded once and advances its due date', async ({ 
   await expect(page.getByText('Loading your schedules')).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Recurring payments' })).toBeVisible();
   await page.getByRole('button', { name: 'Add a schedule' }).click();
-  await page.getByLabel(/schedule name/i).fill('Playwright rent');
+  await page.getByLabel(/schedule name/i).fill(scheduleName);
   await page.locator('select[name="accountId"]').selectOption(account.id);
   await page.locator('select[name="categoryId"]').selectOption(housing.id);
   await page.locator('input[name="amount"]').fill('200.00');
   await page.getByRole('button', { name: /create schedule/i }).click();
-  const schedule = page.locator('.recurring-card').filter({ hasText: 'Playwright rent' });
+  const schedule = page.locator('.recurring-card').filter({ hasText: scheduleName });
   await expect(schedule).toBeVisible();
   await schedule.getByRole('button', { name: 'Record payment' }).click();
   await expect(
-    page.locator('.toast-card').getByText('Playwright rent was added to your transaction history.'),
+    page.locator('.toast-card').getByText(`${scheduleName} was added to your transaction history.`),
   ).toBeVisible();
   await expect(schedule.getByText(/Last recorded/)).toBeVisible();
   await schedule.getByRole('button', { name: 'Pause' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Pause schedule' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Pause schedule' }).click();
   await expect(schedule.getByText('paused')).toBeVisible();
   await schedule.getByRole('button', { name: 'Resume' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Resume schedule' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Resume schedule' }).click();
   await expect(schedule.getByText('active')).toBeVisible();
 
   await page.goto('/accounts');
@@ -424,14 +426,14 @@ test('accounts use recycle bin rules and show related transactions on the accoun
   const emptyCard = page.locator('.account-card').filter({ hasText: emptyAccountName });
   await expect(emptyCard).toBeVisible();
   await emptyCard.getByRole('button', { name: `Move ${emptyAccountName} to recycle bin` }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move to recycle bin' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to recycle bin' }).click();
   await expect(emptyCard).toBeHidden();
 
   await page.getByRole('tab', { name: /recycle bin/i }).click();
   const recycledEmptyCard = page.locator('.account-card').filter({ hasText: emptyAccountName });
   await expect(recycledEmptyCard).toBeVisible();
   await recycledEmptyCard.getByRole('button', { name: 'Delete permanently' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete permanently' }).click();
   await expect(recycledEmptyCard).toBeHidden();
 
   await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
@@ -474,13 +476,13 @@ test('accounts use recycle bin rules and show related transactions on the accoun
   await activeCard
     .getByRole('button', { name: `Move ${activeAccountName} to recycle bin` })
     .click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move to recycle bin' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to recycle bin' }).click();
   await page.getByRole('tab', { name: /recycle bin/i }).click();
   const recycledActiveCard = page.locator('.account-card').filter({ hasText: activeAccountName });
   await expect(recycledActiveCard).toBeVisible();
   await expect(recycledActiveCard.getByRole('button', { name: 'Has transactions' })).toBeDisabled();
   await recycledActiveCard.getByRole('button', { name: 'Restore' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Restore account' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore account' }).click();
 
   await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page
@@ -539,12 +541,12 @@ test('transactions support markdown notes, detail inspection, and a change ledge
   await expect(page.getByRole('heading', { name: description })).toBeVisible();
   await expect(page.locator('.tx-notes-body h2')).toHaveText('Weekly market');
   await expect(page.getByRole('heading', { name: /change ledger/i })).toBeVisible();
-  await expect(page.locator('.audit-timeline')).toContainText('Recorded expense transaction');
+  await expect(page.locator('.audit-timeline')).toContainText('Created expense transaction');
 
   await page.getByRole('button', { name: 'Edit details' }).click();
   await page.locator('#edit-transaction-notes').fill('## Updated market\n\n- Bread');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Save changes' }).click();
 
   await expect(page.locator('.tx-notes-body h2')).toHaveText('Updated market');
   await expect(page.locator('.audit-timeline')).toContainText('Updated transaction details');

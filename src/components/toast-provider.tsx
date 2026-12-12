@@ -52,6 +52,7 @@ export function useToast(): ToastContextValue {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const timers = useRef<Map<string, number>>(new Map());
+  const nextId = useRef(0);
 
   const dismiss = useCallback((id: string) => {
     const timer = timers.current.get(id);
@@ -68,7 +69,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id =
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          : `toast-${Date.now()}-${++nextId.current}`;
       setToasts((current) => [
         ...current.slice(-3),
         { id, tone, title: normalized.title, description: normalized.description },

@@ -46,8 +46,17 @@ export type S3StorageConfig = {
   secretAccessKey: string;
 };
 
+function stripTrailingSlashes(value: string): string {
+  let result = value;
+  while (result.endsWith('/')) {
+    result = result.slice(0, -1);
+  }
+  return result;
+}
+
 export function getReceiptStorageConfig(): S3StorageConfig | null {
-  const endpoint = process.env.S3_ENDPOINT?.trim().replace(/\/+$/, '');
+  const endpointRaw = process.env.S3_ENDPOINT?.trim();
+  const endpoint = endpointRaw ? stripTrailingSlashes(endpointRaw) : '';
   const bucket = process.env.S3_BUCKET?.trim();
   const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim();
   const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim();
@@ -188,7 +197,7 @@ export function signS3Request(input: {
   const objectPath = key ? `/${config.bucket}/${key}` : `/${config.bucket}`;
   const encodedPath = encodeS3Path(objectPath);
   const endpointUrl = new URL(config.endpoint);
-  const basePath = endpointUrl.pathname.replace(/\/+$/, '');
+  const basePath = stripTrailingSlashes(endpointUrl.pathname);
   const canonicalUri = `${basePath}${encodedPath}`;
   const url = `${endpointUrl.origin}${canonicalUri}`;
 
@@ -200,7 +209,7 @@ export function signS3Request(input: {
   };
   if (contentType) headerEntries['content-type'] = contentType;
 
-  const sortedNames = Object.keys(headerEntries).sort();
+  const sortedNames = Object.keys(headerEntries).sort((a, b) => a.localeCompare(b));
   const canonicalHeaders = sortedNames
     .map((name) => `${name}:${headerEntries[name].trim()}\n`)
     .join('');

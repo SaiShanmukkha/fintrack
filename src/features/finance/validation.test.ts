@@ -314,8 +314,19 @@ describe('finance input validation', () => {
       institution: 'Credit Union',
       type: 'checking',
     });
+    expect(parseUpdateAccountInput({ institution: '  ' })).toEqual({ institution: '' });
+    expect(parseUpdateAccountInput({ institution: 'a'.repeat(90) })).toEqual({
+      institution: 'a'.repeat(80),
+    });
+    expect(() => parseUpdateAccountInput(null)).toThrow('Account details are required.');
+    expect(() => parseUpdateAccountInput({})).toThrow(
+      'Provide at least one account field to update.',
+    );
     expect(() => parseUpdateAccountInput({ type: 'crypto' })).toThrow(
       'Choose a valid account type.',
+    );
+    expect(() => parseUpdateAccountInput({ institution: 123 })).toThrow(
+      'Institution must be text.',
     );
 
     const markdown = '## Summary\n\n- Item 1\n- **Bold** `code`\n\n'.repeat(40);
@@ -323,14 +334,39 @@ describe('finance input validation', () => {
       parseUpdateTransactionInput({
         description: 'Updated groceries',
         notes: markdown,
+        categoryId: '64f000000000000000000002',
         transactionDate: '2026-04-12',
       }),
     ).toMatchObject({
       description: 'Updated groceries',
       notes: markdown.trim(),
+      categoryId: '64f000000000000000000002',
     });
+    expect(() => parseUpdateTransactionInput(null)).toThrow('Transaction details are required.');
+    expect(() => parseUpdateTransactionInput({})).toThrow(
+      'Provide at least one transaction field to update.',
+    );
+    expect(() => parseUpdateTransactionInput({ notes: 42 })).toThrow('Notes must be text.');
     expect(() => parseUpdateTransactionInput({ notes: 'x'.repeat(4001) })).toThrow(
       'Notes must be 4000 characters or fewer.',
+    );
+    expect(() => parseUpdateTransactionInput({ categoryId: 'bad-id' })).toThrow(
+      'Choose a valid category.',
+    );
+    expect(() => parseUpdateTransactionInput({ transactionDate: '2026-02-30' })).toThrow(
+      'Choose a valid transaction date.',
+    );
+    expect(() => parseTransactionFilters(new URLSearchParams('type=invalid'))).toThrow(
+      'Choose income, expense, transfer, refund, or loan payment.',
+    );
+    expect(() => parseTransactionFilters(new URLSearchParams('from=2026-02-30'))).toThrow(
+      'Enter a valid start date.',
+    );
+    expect(() => parseTransactionFilters(new URLSearchParams(`q=${'a'.repeat(81)}`))).toThrow(
+      'Search is limited to 80 characters.',
+    );
+    expect(() => parseTransactionFilters(new URLSearchParams('page=0'))).toThrow(
+      'Choose a valid transaction page.',
     );
   });
 });

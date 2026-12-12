@@ -26,6 +26,7 @@ export function AuthControls() {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
+  const openedByHover = useRef(false);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -76,11 +77,26 @@ export function AuthControls() {
       window.clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
-    setOpen(true);
+    if (!open) {
+      openedByHover.current = true;
+      setOpen(true);
+    }
   }
 
   function handleMouseLeave() {
-    closeTimer.current = window.setTimeout(() => setOpen(false), 160);
+    closeTimer.current = window.setTimeout(() => {
+      openedByHover.current = false;
+      setOpen(false);
+    }, 160);
+  }
+
+  function handleTriggerClick() {
+    if (open && openedByHover.current) {
+      openedByHover.current = false;
+      return;
+    }
+    openedByHover.current = false;
+    setOpen((current) => !current);
   }
 
   return (
@@ -96,7 +112,7 @@ export function AuthControls() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Account menu for ${displayName}`}
-        onClick={() => setOpen((current) => !current)}
+        onClick={handleTriggerClick}
       >
         <span className="profile-menu-avatar" aria-hidden="true">
           {initialsFromName(displayName)}
