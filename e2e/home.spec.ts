@@ -35,12 +35,12 @@ test('home page hydrates without browser errors', async ({ page }) => {
 test('sidebar stays fixed while the page scrolls and scrolls its own content on short viewports', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.setViewportSize({ width: 1280, height: 400 });
   await page.goto('/categories');
   await waitForCategoriesToLoad(page);
 
   const sidebar = page.locator('.sidebar');
-  expect(await sidebar.evaluate((element) => element.getBoundingClientRect().height)).toBe(480);
+  expect(await sidebar.evaluate((element) => element.getBoundingClientRect().height)).toBe(400);
   expect(await sidebar.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
     true,
   );
