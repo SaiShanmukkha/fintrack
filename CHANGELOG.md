@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.8.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.8.0...fintrack-v0.8.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* remove settings from sidebar and auto-detect MinIO receipt storage ([#28](https://github.com/SaiShanmukkha/fintrack/issues/28)) ([3d5713d](https://github.com/SaiShanmukkha/fintrack/commit/3d5713d71b78d5f6faae4cac28001d67f061be70))
+
 ## [0.8.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.7.1...fintrack-v0.8.0) (2026-12-12)
 
 
