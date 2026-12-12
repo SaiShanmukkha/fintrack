@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.9.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.8.1...fintrack-v0.9.0) (2026-12-12)
+
+
+### Features
+
+* add interactive BI analytics dashboard and fix detail route suspense ([#30](https://github.com/SaiShanmukkha/fintrack/issues/30)) ([ca96cd8](https://github.com/SaiShanmukkha/fintrack/commit/ca96cd868a471158bc6df7dba4857c7600faa699))
+
 ## [0.8.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.8.0...fintrack-v0.8.1) (2026-12-12)
 
 
