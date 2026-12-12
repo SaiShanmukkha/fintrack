@@ -7,11 +7,15 @@ export const metadata: Metadata = {
   description: 'Inspect account balances, metadata, and related ledger transactions.',
 };
 
-export default async function AccountDetailRoute({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default function AccountDetailRoute({ params }: { params: Promise<{ id: string }> }) {
   return (
     <FinancePage>
-      <AccountDetail accountId={id} />
+      <AccountDetailContent params={params} />
     </FinancePage>
   );
+}
+
+async function AccountDetailContent({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <AccountDetail accountId={id} />;
 }

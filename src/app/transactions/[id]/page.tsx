@@ -7,15 +7,15 @@ export const metadata: Metadata = {
   description: 'Inspect transaction details, markdown notes, receipts, and full change ledger.',
 };
 
-export default async function TransactionDetailRoute({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
+export default function TransactionDetailRoute({ params }: { params: Promise<{ id: string }> }) {
   return (
     <FinancePage>
-      <TransactionDetail transactionId={id} />
+      <TransactionDetailContent params={params} />
     </FinancePage>
   );
+}
+
+async function TransactionDetailContent({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <TransactionDetail transactionId={id} />;
 }
