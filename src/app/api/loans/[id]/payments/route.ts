@@ -32,7 +32,10 @@ export async function POST(request: Request, { params }: RouteContext<'/api/loan
     }
     const { id } = await params;
     const input = parseLoanPaymentInput(await readObjectJson(request));
-    const transaction = await createLoanPayment(principal.subject, id, input, idempotencyKey);
+    const transaction = await createLoanPayment(principal.subject, id, input, idempotencyKey, {
+      id: principal.subject,
+      name: principal.name,
+    });
     return jsonResponse({ transaction }, 201);
   } catch (error) {
     return errorResponse(error, 'loans.payment.create');

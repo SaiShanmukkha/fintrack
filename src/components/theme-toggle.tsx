@@ -39,16 +39,26 @@ export function ThemeToggle() {
     }, 220);
   }
 
+  const isDark = theme === 'dark';
+
   return (
     <button
-      className="icon-button theme-toggle"
+      className={`theme-toggle-button ${isDark ? 'is-dark' : 'is-light'}`}
       type="button"
       onClick={toggleTheme}
-      aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-      aria-pressed={theme === 'dark'}
-      title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+      aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+      aria-pressed={isDark}
+      title={`Switch to ${isDark ? 'light' : 'dark'} mode`}
     >
-      <DashboardIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+      <span className="theme-toggle-track" aria-hidden="true">
+        <span className="theme-toggle-glyph theme-glyph-sun">
+          <DashboardIcon name="sun" size={14} />
+        </span>
+        <span className="theme-toggle-glyph theme-glyph-moon">
+          <DashboardIcon name="moon" size={13} />
+        </span>
+        <span className="theme-toggle-thumb" />
+      </span>
     </button>
   );
 }

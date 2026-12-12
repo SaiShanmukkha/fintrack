@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { useCanManageFinance } from '@/components/auth-controls';
+import { MarkdownNotesEditor } from '@/components/markdown-notes-editor';
+import { useToast } from '@/components/toast-provider';
 import { formatMoney } from '@/lib/format-money';
+import { markdownPlainPreview } from '@/lib/markdown';
 import type {
   AccountRecord,
   CategoryRecord,
@@ -30,9 +33,11 @@ const emptyFilters: FilterDraft = { query: '', type: '', accountId: '', from: ''
 
 export function TransactionManagement() {
   const canManage = useCanManageFinance();
+  const toast = useToast();
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [receiptStorageConfigured, setReceiptStorageConfigured] = useState(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
@@ -44,6 +49,8 @@ export function TransactionManagement() {
   const [destinationAccountId, setDestinationAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [transactionDate, setTransactionDate] = useState('');
+  const [notes, setNotes] = useState('');
+  const [pendingReceipts, setPendingReceipts] = useState<File[]>([]);
   const [draftFilters, setDraftFilters] = useState<FilterDraft>(emptyFilters);
   const [activeFilters, setActiveFilters] = useState<FilterDraft>(emptyFilters);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -90,6 +97,7 @@ export function TransactionManagement() {
         if (!response.ok) throw new Error(body.error ?? 'Could not load transactions.');
         setTransactions(body.transactions as TransactionRecord[]);
         setTotal(body.total as number);
+        setReceiptStorageConfigured(Boolean(body.receiptStorageConfigured));
         setError('');
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Could not load transactions.');
@@ -160,6 +168,7 @@ export function TransactionManagement() {
     const payload = Object.fromEntries(new FormData(formElement).entries());
     if (!refundTarget) payload.type = type;
     payload.transactionDate = transactionDate;
+    payload.notes = notes;
     if (type === 'transfer') delete payload.categoryId;
     const requestKey = idempotencyKey.current ?? crypto.randomUUID();
     idempotencyKey.current = requestKey;
@@ -176,20 +185,45 @@ export function TransactionManagement() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not save transaction.');
       idempotencyKey.current = null;
-      setSuccess(
-        refundTarget
-          ? `Refund recorded for ${refundTarget.description}.`
-          : 'Transaction added to your ledger.',
-      );
+      const createdId = (body.transaction as TransactionRecord | undefined)?.id;
+      let uploadedReceipts = 0;
+      if (createdId && pendingReceipts.length > 0 && receiptStorageConfigured) {
+        for (const file of pendingReceipts) {
+          const formData = new FormData();
+          formData.append('file', file);
+          const uploadRes = await fetch(`/api/transactions/${createdId}/receipts`, {
+            method: 'POST',
+            body: formData,
+          });
+          if (uploadRes.ok) {
+            uploadedReceipts += 1;
+          } else {
+            const uploadBody = await uploadRes.json().catch(() => ({}));
+            toast.error(uploadBody.error ?? `Could not upload receipt ${file.name}.`);
+          }
+        }
+      }
+      const message = refundTarget
+        ? `Refund recorded for ${refundTarget.description}.`
+        : uploadedReceipts > 0
+          ? `Transaction added with ${uploadedReceipts} ${uploadedReceipts === 1 ? 'receipt' : 'receipts'}.`
+          : 'Transaction added to your ledger.';
+      setSuccess(message);
+      toast.success(message);
       setShowForm(false);
       setRefundTarget(null);
+      setNotes('');
+      setPendingReceipts([]);
       formElement.reset();
       setPage(1);
       const [accountResponse] = await Promise.all([fetch('/api/accounts'), loadTransactions(1)]);
       const accountBody = await accountResponse.json();
       if (accountResponse.ok) setAccounts(accountBody.accounts as AccountRecord[]);
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save transaction.');
+      const message =
+        saveError instanceof Error ? saveError.message : 'Could not save transaction.';
+      setError(message);
+      toast.error(message);
     } finally {
       setIsSaving(false);
     }
@@ -217,6 +251,8 @@ export function TransactionManagement() {
     setRefundTarget(transaction);
     setType('expense');
     setSourceAccountId(refundAccount?.id ?? '');
+    setNotes('');
+    setPendingReceipts([]);
     setShowForm(true);
     setError('');
     setSuccess('');
@@ -243,6 +279,8 @@ export function TransactionManagement() {
               if (showForm) {
                 idempotencyKey.current = null;
                 setRefundTarget(null);
+                setNotes('');
+                setPendingReceipts([]);
               }
               setShowForm((open) => !open);
               setError('');
@@ -469,10 +507,67 @@ export function TransactionManagement() {
                   autoComplete="off"
                 />
               </label>
-              <label className="form-field transaction-notes-field">
-                <span>Notes</span>
-                <input name="notes" maxLength={500} placeholder="Optional details" />
-              </label>
+              <div className="form-field form-field-full">
+                <span>Notes (Markdown supported)</span>
+                <MarkdownNotesEditor
+                  id="transaction-notes"
+                  name="notes"
+                  value={notes}
+                  onChange={setNotes}
+                  rows={5}
+                />
+              </div>
+              <div className="form-field form-field-full">
+                <span>Receipts (optional)</span>
+                {receiptStorageConfigured ? (
+                  <div className="receipt-picker">
+                    <label className="filter-button receipt-picker-button">
+                      <DashboardIcon name="paperclip" size={14} />
+                      <span>Attach receipt files</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        onChange={(event) => {
+                          const files = Array.from(event.target.files ?? []);
+                          if (files.length) {
+                            setPendingReceipts((current) => [...current, ...files].slice(0, 10));
+                          }
+                          event.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <small>JPEG, PNG, WebP, or PDF up to 5 MB each.</small>
+                    {pendingReceipts.length > 0 && (
+                      <div className="receipt-picker-chips">
+                        {pendingReceipts.map((file, index) => (
+                          <span className="receipt-chip" key={`${file.name}-${index}`}>
+                            <DashboardIcon name="file" size={12} />
+                            <span>{file.name}</span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${file.name}`}
+                              onClick={() =>
+                                setPendingReceipts((current) =>
+                                  current.filter((_, idx) => idx !== index),
+                                )
+                              }
+                            >
+                              <DashboardIcon name="close" size={12} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <small>
+                    Receipt uploads require S3-compatible storage (configure{' '}
+                    <code>S3_ENDPOINT</code>, <code>S3_BUCKET</code>, <code>S3_ACCESS_KEY_ID</code>,
+                    and <code>S3_SECRET_ACCESS_KEY</code>).
+                  </small>
+                )}
+              </div>
               <div className="form-actions">
                 <span>
                   {isRefunding
@@ -653,15 +748,63 @@ export function TransactionManagement() {
                   />
                 </span>
                 <span className="ledger-primary">
-                  <strong>{transaction.description}</strong>
+                  <Link className="ledger-title-link" href={`/transactions/${transaction.id}`}>
+                    <strong>{transaction.description}</strong>
+                  </Link>
                   <small>
-                    {transaction.type === 'transfer'
-                      ? `${transaction.accountName} to ${transaction.destinationAccountName}`
-                      : transaction.type === 'loan-payment'
-                        ? `${transaction.loanName} | ${transaction.accountName}`
-                        : `${transaction.categoryName} | ${transaction.accountName}`}
+                    {transaction.type === 'transfer' ? (
+                      <>
+                        <Link
+                          className="ledger-account-link"
+                          href={`/accounts/${transaction.accountId}`}
+                        >
+                          {transaction.accountName}
+                        </Link>{' '}
+                        to{' '}
+                        {transaction.destinationAccountId ? (
+                          <Link
+                            className="ledger-account-link"
+                            href={`/accounts/${transaction.destinationAccountId}`}
+                          >
+                            {transaction.destinationAccountName}
+                          </Link>
+                        ) : (
+                          transaction.destinationAccountName
+                        )}
+                      </>
+                    ) : transaction.type === 'loan-payment' ? (
+                      <>
+                        {transaction.loanName} |{' '}
+                        <Link
+                          className="ledger-account-link"
+                          href={`/accounts/${transaction.accountId}`}
+                        >
+                          {transaction.accountName}
+                        </Link>
+                      </>
+                    ) : (
+                      <>
+                        {transaction.categoryName} |{' '}
+                        <Link
+                          className="ledger-account-link"
+                          href={`/accounts/${transaction.accountId}`}
+                        >
+                          {transaction.accountName}
+                        </Link>
+                      </>
+                    )}
+                    {transaction.receiptCount > 0 && (
+                      <span className="ledger-receipt-pill">
+                        <DashboardIcon name="paperclip" size={11} />
+                        {transaction.receiptCount}
+                      </span>
+                    )}
                   </small>
-                  {transaction.notes && <small className="ledger-notes">{transaction.notes}</small>}
+                  {transaction.notes && (
+                    <small className="ledger-notes">
+                      {markdownPlainPreview(transaction.notes, 110)}
+                    </small>
+                  )}
                   {transaction.type === 'loan-payment' && (
                     <small className="ledger-refund-summary">
                       Principal {formatMoney(transaction.principalMinorUnits, transaction.currency)}{' '}
@@ -699,14 +842,19 @@ export function TransactionManagement() {
                     timeZone: 'UTC',
                   }).format(new Date(`${transaction.transactionDate}T00:00:00Z`))}
                 </time>
-                <strong className={`ledger-amount ${transaction.type}`}>
-                  {transaction.type === 'income' || transaction.type === 'refund'
-                    ? '+'
-                    : transaction.type === 'expense' || transaction.type === 'loan-payment'
-                      ? '-'
-                      : ''}
-                  {formatMoney(transaction.amountMinorUnits, transaction.currency)}
-                </strong>
+                <div className="ledger-row-end">
+                  <strong className={`ledger-amount ${transaction.type}`}>
+                    {transaction.type === 'income' || transaction.type === 'refund'
+                      ? '+'
+                      : transaction.type === 'expense' || transaction.type === 'loan-payment'
+                        ? '-'
+                        : ''}
+                    {formatMoney(transaction.amountMinorUnits, transaction.currency)}
+                  </strong>
+                  <Link className="ledger-detail-link" href={`/transactions/${transaction.id}`}>
+                    Details ›
+                  </Link>
+                </div>
               </article>
             ))}
           </div>

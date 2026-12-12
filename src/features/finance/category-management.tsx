@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { useCanManageFinance } from '@/components/auth-controls';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import { useToast } from '@/components/toast-provider';
 import { categoryTypes, type CategoryRecord, type CategoryType } from './types';
 
 const categoryIcons = [
@@ -24,13 +26,20 @@ const categoryIcons = [
 ];
 const categoryColors = ['green', 'blue', 'purple', 'gray', 'orange', 'yellow', 'red', 'pink'];
 
+type PendingCategoryAction =
+  | { kind: 'archive'; category: CategoryRecord }
+  | { kind: 'edit'; category: CategoryRecord; payload: Record<string, FormDataEntryValue> };
+
 export function CategoryManagement() {
   const canManage = useCanManageFinance();
+  const toast = useToast();
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<CategoryRecord | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingCategoryAction | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -60,40 +69,76 @@ export function CategoryManagement() {
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const payload = Object.fromEntries(form.entries());
+
+    if (editing) {
+      setPendingAction({ kind: 'edit', category: editing, payload });
+      return;
+    }
+
     try {
-      const response = await fetch(editing ? `/api/categories/${editing.id}` : '/api/categories', {
-        method: editing ? 'PATCH' : 'POST',
+      const response = await fetch('/api/categories', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not save category.');
-      setSuccess(editing ? 'Category updated.' : `${body.category.name} was added.`);
-      setEditing(null);
+      const message = `${body.category.name} was added.`;
+      setSuccess(message);
+      toast.success(message);
       setShowForm(false);
       formElement.reset();
       await loadCategories();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save category.');
+      const message = saveError instanceof Error ? saveError.message : 'Could not save category.';
+      setError(message);
+      toast.error(message);
     }
   }
 
-  async function setArchived(category: CategoryRecord) {
+  async function executePendingAction() {
+    if (!pendingAction) return;
     setError('');
+    setSuccess('');
+    setIsSubmitting(true);
     try {
-      const response = await fetch(`/api/categories/${category.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ archived: !category.archived }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? 'Could not update category.');
-      setSuccess(
-        category.archived ? `${category.name} was restored.` : `${category.name} was archived.`,
-      );
+      if (pendingAction.kind === 'edit') {
+        const response = await fetch(`/api/categories/${pendingAction.category.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(pendingAction.payload),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error ?? 'Could not update category.');
+        const message = 'Category updated.';
+        setSuccess(message);
+        toast.success(message);
+        setEditing(null);
+        setShowForm(false);
+      } else {
+        const { category } = pendingAction;
+        const response = await fetch(`/api/categories/${category.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ archived: !category.archived }),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error ?? 'Could not update category.');
+        const message = category.archived
+          ? `${category.name} was restored.`
+          : `${category.name} was archived.`;
+        setSuccess(message);
+        toast.success(message);
+      }
+      setPendingAction(null);
       await loadCategories();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not update category.');
+      const message = saveError instanceof Error ? saveError.message : 'Could not update category.';
+      setError(message);
+      toast.error(message);
+      setPendingAction(null);
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -270,7 +315,7 @@ export function CategoryManagement() {
               categories={incomeCategories}
               canManage={canManage}
               onEdit={startEdit}
-              onArchive={setArchived}
+              onArchive={(category) => setPendingAction({ kind: 'archive', category })}
             />
             <CategoryGroup
               title="Expenses"
@@ -279,11 +324,40 @@ export function CategoryManagement() {
               categories={expenseCategories}
               canManage={canManage}
               onEdit={startEdit}
-              onArchive={setArchived}
+              onArchive={(category) => setPendingAction({ kind: 'archive', category })}
             />
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={pendingAction !== null}
+        title={
+          pendingAction?.kind === 'edit'
+            ? 'Save category changes?'
+            : pendingAction?.category.archived
+              ? 'Restore category?'
+              : 'Archive category?'
+        }
+        description={
+          pendingAction?.kind === 'edit'
+            ? `Update "${pendingAction.category.name}" across your workspace?`
+            : pendingAction?.category.archived
+              ? `Restore "${pendingAction.category.name}" so it can be selected in new transactions again?`
+              : `Archive "${pendingAction?.category.name}"? Past transactions stay untouched.`
+        }
+        confirmLabel={
+          pendingAction?.kind === 'edit'
+            ? 'Save changes'
+            : pendingAction?.category.archived
+              ? 'Restore category'
+              : 'Archive category'
+        }
+        tone={pendingAction?.kind === 'edit' ? 'primary' : 'warning'}
+        busy={isSubmitting}
+        onConfirm={() => void executePendingAction()}
+        onCancel={() => setPendingAction(null)}
+      />
     </div>
   );
 }

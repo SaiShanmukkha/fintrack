@@ -11,15 +11,22 @@ import {
   createRecurringSchedule,
   createRefund,
   createTransaction,
+  getAccountDetail,
+  getTransactionDetail,
   listAccounts,
   listCategories,
   listLoans,
+  listRecycledAccounts,
   listRecurringSchedules,
   listTransactions,
+  moveAccountToRecycleBin,
+  permanentlyDeleteRecycledAccount,
   recordRecurringPayment,
+  restoreAccountFromRecycleBin,
   setRecurringScheduleStatus,
   setAccountArchived,
   updateCategory,
+  updateTransaction,
 } from '../../src/features/finance/repository';
 
 const ownerId = `integration-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -33,6 +40,8 @@ describe('finance repositories against MongoDB', () => {
       db.collection('accounts').deleteMany({ ownerId }),
       db.collection('categories').deleteMany({ ownerId }),
       db.collection('transactions').deleteMany({ ownerId }),
+      db.collection('transaction_receipts').deleteMany({ ownerId }),
+      db.collection('transaction_audit_logs').deleteMany({ ownerId }),
       db.collection('recurring_schedules').deleteMany({ ownerId }),
       db.collection('loans').deleteMany({ ownerId }),
     ]);
@@ -552,5 +561,49 @@ describe('finance repositories against MongoDB', () => {
     });
     expect(await setAccountArchived(ownerId, account.id, false)).toBe(true);
     expect(await listAccounts(ownerId)).toHaveLength(2);
+
+    // Account recycle bin rules: cannot delete directly, cannot permanently delete with transactions,
+    // CAN permanently delete an empty account once moved to recycle bin.
+    const emptyDisposable = await createAccount(ownerId, {
+      name: 'Temporary empty account',
+      institution: 'Test bank',
+      type: 'cash',
+      currency: 'USD',
+      openingBalanceMinorUnits: 0,
+    });
+    await expect(permanentlyDeleteRecycledAccount(ownerId, emptyDisposable.id)).rejects.toThrow(
+      'Move this account to the recycle bin',
+    );
+    expect(await moveAccountToRecycleBin(ownerId, emptyDisposable.id)).toBe(true);
+    expect((await listRecycledAccounts(ownerId)).map((item) => item.id)).toContain(
+      emptyDisposable.id,
+    );
+    expect(await permanentlyDeleteRecycledAccount(ownerId, emptyDisposable.id)).toBe(true);
+
+    expect(await moveAccountToRecycleBin(ownerId, savings.id)).toBe(true);
+    await expect(permanentlyDeleteRecycledAccount(ownerId, savings.id)).rejects.toThrow(
+      'cannot be permanently deleted',
+    );
+    const savingsDetail = await getAccountDetail(ownerId, savings.id);
+    expect(savingsDetail?.account.recycledAt).not.toBeNull();
+    expect(savingsDetail?.transactionCount).toBeGreaterThan(0);
+    expect(await restoreAccountFromRecycleBin(ownerId, savings.id)).toBe(true);
+
+    // Transaction detail + edit + change ledger audit trail
+    const updatedGroceries = await updateTransaction(
+      ownerId,
+      groceriesExpense.id,
+      {
+        description: 'Weekly groceries updated',
+        notes: '## Receipt summary\n\n- Produce\n- **Dairy**',
+      },
+      { id: ownerId, name: 'Integration Tester' },
+    );
+    expect(updatedGroceries?.transaction.description).toBe('Weekly groceries updated');
+    const txDetail = await getTransactionDetail(ownerId, groceriesExpense.id);
+    expect(txDetail?.transaction.description).toBe('Weekly groceries updated');
+    expect(txDetail?.auditLog.some((entry) => entry.action === 'created')).toBe(true);
+    expect(txDetail?.auditLog.some((entry) => entry.action === 'updated')).toBe(true);
+    expect(txDetail?.auditLog.some((entry) => entry.action === 'refund_recorded')).toBe(true);
   });
 });

@@ -14,6 +14,8 @@ import {
   parseRefundInput,
   parseTransactionFilters,
   parseTransactionInput,
+  parseUpdateAccountInput,
+  parseUpdateTransactionInput,
 } from './validation';
 
 describe('finance input validation', () => {
@@ -297,6 +299,38 @@ describe('finance input validation', () => {
     expect(parseObjectJson('{"name":"Savings"}')).toEqual({ name: 'Savings' });
     expect(() => parseObjectJson('[]')).toThrow('Request body must be a JSON object.');
     expect(() => parseObjectJson('{')).toThrow('Request body must be valid JSON.');
-    expect(() => parseObjectJson(' '.repeat(10_001))).toThrow('Request body is too large.');
+    expect(() => parseObjectJson(' '.repeat(16_385))).toThrow('Request body is too large.');
+  });
+
+  it('validates account and transaction update payloads including long markdown notes', () => {
+    expect(
+      parseUpdateAccountInput({
+        name: 'Primary Checking',
+        institution: 'Credit Union',
+        type: 'checking',
+      }),
+    ).toEqual({
+      name: 'Primary Checking',
+      institution: 'Credit Union',
+      type: 'checking',
+    });
+    expect(() => parseUpdateAccountInput({ type: 'crypto' })).toThrow(
+      'Choose a valid account type.',
+    );
+
+    const markdown = '## Summary\n\n- Item 1\n- **Bold** `code`\n\n'.repeat(40);
+    expect(
+      parseUpdateTransactionInput({
+        description: 'Updated groceries',
+        notes: markdown,
+        transactionDate: '2026-04-12',
+      }),
+    ).toMatchObject({
+      description: 'Updated groceries',
+      notes: markdown.trim(),
+    });
+    expect(() => parseUpdateTransactionInput({ notes: 'x'.repeat(4001) })).toThrow(
+      'Notes must be 4000 characters or fewer.',
+    );
   });
 });

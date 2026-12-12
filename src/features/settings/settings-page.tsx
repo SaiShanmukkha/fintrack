@@ -1,12 +1,15 @@
 'use client';
 
+import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { useToast } from '@/components/toast-provider';
 import { useBalanceVisibility } from '@/components/use-balance-visibility';
 
 export function SettingsPage() {
   const { data: session } = useSession();
+  const toast = useToast();
   const [showBalances, setShowBalances] = useBalanceVisibility();
   const role = session?.user.roles.includes('fintrack-admin') ? 'Finance admin' : 'View only';
 
@@ -52,7 +55,16 @@ export function SettingsPage() {
               type="checkbox"
               role="switch"
               checked={!showBalances}
-              onChange={(event) => setShowBalances(!event.target.checked)}
+              onChange={(event) => {
+                const hide = event.target.checked;
+                setShowBalances(!hide);
+                toast.info({
+                  title: hide ? 'Amounts hidden' : 'Amounts visible',
+                  description: hide
+                    ? 'Overview balances and totals are now hidden on this browser.'
+                    : 'Overview balances and totals are visible again.',
+                });
+              }}
             />
             <span className="settings-switch-track" aria-hidden="true" />
           </label>
@@ -74,7 +86,10 @@ export function SettingsPage() {
           </div>
           <span className="settings-role">{role}</span>
           <p className="settings-account-note">
-            Password and sign-in methods are managed by your organization’s identity provider.
+            Password and sign-in methods are managed by your organization’s identity provider.{' '}
+            <Link className="detail-inline-link" href="/profile">
+              View your profile
+            </Link>
           </p>
         </article>
       </section>

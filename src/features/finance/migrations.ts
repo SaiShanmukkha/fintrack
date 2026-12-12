@@ -12,6 +12,8 @@ function transactionValidator(
   includeRefundFields = false,
   includeRecurringFields = false,
   includeLoanPaymentFields = false,
+  notesMaxLength = 500,
+  includeUpdatedAt = false,
 ): Document {
   const required = [
     'ownerId',
@@ -77,9 +79,10 @@ function transactionValidator(
         amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
         currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
         description: { bsonType: 'string', minLength: 1, maxLength: 120 },
-        notes: { bsonType: 'string', maxLength: 500 },
+        notes: { bsonType: 'string', maxLength: notesMaxLength },
         transactionDate: { bsonType: 'date' },
         createdAt: { bsonType: 'date' },
+        ...(includeUpdatedAt ? { updatedAt: { bsonType: ['date', 'null'] } } : {}),
         schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
       },
     },
@@ -768,6 +771,147 @@ async function applyMigrations(db: Db): Promise<void> {
     await db
       .collection('identity_session_revocations')
       .createIndex({ subject: 1 }, { unique: true, name: 'identity_revocation_subject_unique' });
+  });
+
+  await applyMigration(db, '0010-recycle-bin-receipts-audit-and-markdown-notes', 10, async () => {
+    await db.command({
+      collMod: 'accounts',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'normalizedName',
+            'type',
+            'currency',
+            'openingBalanceMinorUnits',
+            'archived',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            institution: { bsonType: 'string', maxLength: 80 },
+            type: { enum: ['checking', 'savings', 'cash', 'credit-card', 'investment', 'other'] },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            openingBalanceMinorUnits: { bsonType: ['int', 'long', 'double'] },
+            archived: { bsonType: 'bool' },
+            recycledAt: { bsonType: ['date', 'null'] },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+    await db
+      .collection('accounts')
+      .createIndex(
+        { ownerId: 1, recycledAt: 1, updatedAt: -1 },
+        { name: 'accounts_owner_recycled_updated' },
+      );
+
+    await db.command({
+      collMod: 'transactions',
+      validator: transactionValidator(true, true, true, true, 4000, true),
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+
+    await ensureCollection(db, {
+      name: 'transaction_receipts',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'transactionId',
+            'storageKey',
+            'fileName',
+            'contentType',
+            'sizeBytes',
+            'uploadedBy',
+            'createdAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            transactionId: { bsonType: 'objectId' },
+            storageKey: { bsonType: 'string', minLength: 1, maxLength: 512 },
+            fileName: { bsonType: 'string', minLength: 1, maxLength: 120 },
+            contentType: {
+              enum: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+            },
+            sizeBytes: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 5_242_880 },
+            uploadedBy: { bsonType: 'string', minLength: 1, maxLength: 120 },
+            createdAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+    await db
+      .collection('transaction_receipts')
+      .createIndex(
+        { ownerId: 1, transactionId: 1, createdAt: -1 },
+        { name: 'receipts_owner_transaction_created' },
+      );
+
+    await ensureCollection(db, {
+      name: 'transaction_audit_logs',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'transactionId',
+            'action',
+            'actorId',
+            'actorName',
+            'summary',
+            'changes',
+            'createdAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            transactionId: { bsonType: 'objectId' },
+            action: {
+              enum: ['created', 'updated', 'refund_recorded', 'receipt_added', 'receipt_removed'],
+            },
+            actorId: { bsonType: 'string', minLength: 1, maxLength: 256 },
+            actorName: { bsonType: 'string', minLength: 1, maxLength: 120 },
+            summary: { bsonType: 'string', minLength: 1, maxLength: 240 },
+            changes: {
+              bsonType: 'array',
+              items: {
+                bsonType: 'object',
+                required: ['field', 'before', 'after'],
+                properties: {
+                  field: { bsonType: 'string', minLength: 1, maxLength: 60 },
+                  before: { bsonType: ['string', 'null'], maxLength: 4000 },
+                  after: { bsonType: ['string', 'null'], maxLength: 4000 },
+                },
+              },
+            },
+            createdAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+    await db
+      .collection('transaction_audit_logs')
+      .createIndex(
+        { ownerId: 1, transactionId: 1, createdAt: -1 },
+        { name: 'audit_logs_owner_transaction_created' },
+      );
   });
 }
 

@@ -95,6 +95,7 @@ describe('finance authorization', () => {
     await expect(getFinancePrincipal()).resolves.toEqual({
       subject: 'fintrack-e2e-123456-2',
       roles: ['fintrack-admin'],
+      name: 'E2E Admin',
     });
     expect(authMock).not.toHaveBeenCalled();
   });

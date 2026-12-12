@@ -3,6 +3,7 @@
 import { SessionProvider } from 'next-auth/react';
 import { createContext, useContext, type ReactNode } from 'react';
 import type { Session } from 'next-auth';
+import { ToastProvider } from './toast-provider';
 
 const AuthAvailabilityContext = createContext({ finance: true, identityAdmin: false });
 
@@ -32,11 +33,17 @@ export function AuthSessionProvider({
       }}
     >
       {testSession ? (
-        <SessionProvider session={testSession}>{children}</SessionProvider>
+        <SessionProvider session={testSession}>
+          <ToastProvider>{children}</ToastProvider>
+        </SessionProvider>
       ) : !authAvailable ? (
-        <SessionProvider session={null}>{children}</SessionProvider>
+        <SessionProvider session={null}>
+          <ToastProvider>{children}</ToastProvider>
+        </SessionProvider>
       ) : (
-        <SessionProvider>{children}</SessionProvider>
+        <SessionProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </SessionProvider>
       )}
     </AuthAvailabilityContext.Provider>
   );

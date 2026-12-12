@@ -21,7 +21,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     const { id } = await params;
     const input = parseRefundInput(await readObjectJson(request));
-    const refund = await createRefund(principal.subject, id, input, idempotencyKey);
+    const refund = await createRefund(principal.subject, id, input, idempotencyKey, {
+      id: principal.subject,
+      name: principal.name,
+    });
     return jsonResponse({ transaction: refund }, 201);
   } catch (error) {
     return errorResponse(error, 'transactions.refund.create');

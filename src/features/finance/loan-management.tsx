@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { useToast } from '@/components/toast-provider';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
 import type { AccountRecord, LoanInterestMethod, LoanRecord, TransactionRecord } from './types';
@@ -56,6 +58,7 @@ type RequestKey = { fingerprint: string; key: string };
 
 export function LoanManagement() {
   const canManage = useCanManageFinance();
+  const toast = useToast();
   const [loans, setLoans] = useState<LoanRecord[]>([]);
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [payments, setPayments] = useState<Record<string, TransactionRecord[]>>({});
@@ -139,10 +142,14 @@ export function LoanManagement() {
       formElement.reset();
       setInterestMethod('fixed-apr');
       setShowLoanForm(false);
-      setSuccess(`${body.loan.name} was added to your loans.`);
+      const message = `${body.loan.name} was added to your loans.`;
+      setSuccess(message);
+      toast.success({ title: 'Loan added', description: message });
       await loadData();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save loan.');
+      const message = saveError instanceof Error ? saveError.message : 'Could not save loan.';
+      setError(message);
+      toast.error({ title: 'Could not save loan', description: message });
     } finally {
       setIsSaving(false);
     }
@@ -197,10 +204,15 @@ export function LoanManagement() {
           ...(current[selectedPaymentLoan.id] ?? []),
         ],
       }));
-      setSuccess(`Payment recorded for ${selectedPaymentLoan.name}.`);
+      const message = `Payment recorded for ${selectedPaymentLoan.name}.`;
+      setSuccess(message);
+      toast.success({ title: 'Loan payment recorded', description: message });
       await loadData();
     } catch (paymentError) {
-      setError(paymentError instanceof Error ? paymentError.message : 'Could not record payment.');
+      const message =
+        paymentError instanceof Error ? paymentError.message : 'Could not record payment.';
+      setError(message);
+      toast.error({ title: 'Could not record payment', description: message });
     } finally {
       setBusyPaymentLoanId('');
     }
@@ -667,7 +679,12 @@ export function LoanManagement() {
                         payments[loan.id].map((payment) => (
                           <div className="loan-history-row" key={payment.id}>
                             <div>
-                              <strong>{payment.description}</strong>
+                              <Link
+                                className="ledger-title-link"
+                                href={`/transactions/${payment.id}`}
+                              >
+                                <strong>{payment.description}</strong>
+                              </Link>
                               <small>
                                 {prettyDate(payment.transactionDate)} <i>·</i> {payment.accountName}
                               </small>
