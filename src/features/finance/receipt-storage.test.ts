@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   detectReceiptMimeType,
+  getReceiptStorageConfig,
   sanitizeReceiptFileName,
   signS3Request,
   validateReceiptUpload,
@@ -86,5 +87,42 @@ describe('receipt storage helpers', () => {
     expect(signed.headers.Authorization).toMatch(
       /^AWS4-HMAC-SHA256 Credential=test-key\/20261210\/us-east-1\/s3\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/,
     );
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('resolves S3 config directly or falls back to local MinIO environment variables', () => {
+    vi.stubEnv('S3_ENDPOINT', '');
+    vi.stubEnv('S3_BUCKET', '');
+    vi.stubEnv('S3_ACCESS_KEY_ID', '');
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', '');
+    vi.stubEnv('MINIO_ROOT_USER', '');
+    vi.stubEnv('MINIO_ROOT_PASSWORD', '');
+    expect(getReceiptStorageConfig()).toBeNull();
+
+    vi.stubEnv('MINIO_ROOT_USER', 'fintrack-local');
+    vi.stubEnv('MINIO_ROOT_PASSWORD', 'local-minio-password');
+    expect(getReceiptStorageConfig()).toEqual({
+      endpoint: 'http://127.0.0.1:9000',
+      region: 'us-east-1',
+      bucket: 'fintrack-receipts',
+      accessKeyId: 'fintrack-local',
+      secretAccessKey: 'local-minio-password',
+    });
+
+    vi.stubEnv('S3_ENDPOINT', 'https://s3.example.com/');
+    vi.stubEnv('S3_REGION', 'eu-west-1');
+    vi.stubEnv('S3_BUCKET', 'custom-receipts');
+    vi.stubEnv('S3_ACCESS_KEY_ID', 's3-key');
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 's3-secret');
+    expect(getReceiptStorageConfig()).toEqual({
+      endpoint: 'https://s3.example.com',
+      region: 'eu-west-1',
+      bucket: 'custom-receipts',
+      accessKeyId: 's3-key',
+      secretAccessKey: 's3-secret',
+    });
   });
 });
