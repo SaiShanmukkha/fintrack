@@ -4,6 +4,18 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.8.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.7.1...fintrack-v0.8.0) (2026-12-12)
+
+
+### Features
+
+* add receipts, recycle bin, markdown notes, profile, and toasts ([#26](https://github.com/SaiShanmukkha/fintrack/issues/26)) ([8d9026e](https://github.com/SaiShanmukkha/fintrack/commit/8d9026edf48de7144f9781c3774363de47e36aa6))
+
+
+### Bug Fixes
+
+* **ui:** theme dark sidebar help icon and replace home public fallback ([#24](https://github.com/SaiShanmukkha/fintrack/issues/24)) ([63d926d](https://github.com/SaiShanmukkha/fintrack/commit/63d926d2d39d2ddb1214adc3a4030991bfeee32a))
+
 ## [0.7.1](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.7.0...fintrack-v0.7.1) (2026-12-11)
 
 
