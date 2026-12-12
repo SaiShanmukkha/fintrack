@@ -14,7 +14,6 @@ const navItems = [
   { label: 'Recurring', icon: 'calendar', href: '/recurring' },
   { label: 'Loans', icon: 'credit-card', href: '/loans' },
   { label: 'Reports', icon: 'chart', href: '/reports' },
-  { label: 'Settings', icon: 'settings', href: '/settings' },
 ] as const;
 
 function SidebarItems({ compact = false }: { compact?: boolean }) {

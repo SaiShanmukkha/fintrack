@@ -55,19 +55,36 @@ function stripTrailingSlashes(value: string): string {
 }
 
 export function getReceiptStorageConfig(): S3StorageConfig | null {
-  const endpointRaw = process.env.S3_ENDPOINT?.trim();
-  const endpoint = endpointRaw ? stripTrailingSlashes(endpointRaw) : '';
-  const bucket = process.env.S3_BUCKET?.trim();
-  const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim();
-  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim();
-  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return null;
-  return {
-    endpoint,
-    region: process.env.S3_REGION?.trim() || 'us-east-1',
-    bucket,
-    accessKeyId,
-    secretAccessKey,
-  };
+  const s3EndpointRaw = process.env.S3_ENDPOINT?.trim();
+  const s3Bucket = process.env.S3_BUCKET?.trim();
+  const s3AccessKeyId = process.env.S3_ACCESS_KEY_ID?.trim();
+  const s3SecretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim();
+
+  if (s3EndpointRaw && s3Bucket && s3AccessKeyId && s3SecretAccessKey) {
+    return {
+      endpoint: stripTrailingSlashes(s3EndpointRaw),
+      region: process.env.S3_REGION?.trim() || 'us-east-1',
+      bucket: s3Bucket,
+      accessKeyId: s3AccessKeyId,
+      secretAccessKey: s3SecretAccessKey,
+    };
+  }
+
+  const minioUser = process.env.MINIO_ROOT_USER?.trim();
+  const minioPassword = process.env.MINIO_ROOT_PASSWORD?.trim();
+  if (minioUser && minioPassword) {
+    const endpointRaw =
+      s3EndpointRaw || process.env.MINIO_ENDPOINT?.trim() || 'http://127.0.0.1:9000';
+    return {
+      endpoint: stripTrailingSlashes(endpointRaw),
+      region: process.env.S3_REGION?.trim() || process.env.MINIO_REGION?.trim() || 'us-east-1',
+      bucket: s3Bucket || process.env.MINIO_BUCKET?.trim() || 'fintrack-receipts',
+      accessKeyId: s3AccessKeyId || minioUser,
+      secretAccessKey: s3SecretAccessKey || minioPassword,
+    };
+  }
+
+  return null;
 }
 
 export function isReceiptStorageConfigured(): boolean {
@@ -177,7 +194,12 @@ function hmacSha256(key: Buffer | string, data: string): Buffer {
 function encodeS3Path(path: string): string {
   return path
     .split('/')
-    .map((segment) => encodeURIComponent(segment))
+    .map((segment) =>
+      encodeURIComponent(segment).replaceAll(
+        /[!'()*]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+      ),
+    )
     .join('/');
 }
 

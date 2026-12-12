@@ -35,12 +35,12 @@ test('home page hydrates without browser errors', async ({ page }) => {
 test('sidebar stays fixed while the page scrolls and scrolls its own content on short viewports', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.setViewportSize({ width: 1280, height: 400 });
   await page.goto('/categories');
   await waitForCategoriesToLoad(page);
 
   const sidebar = page.locator('.sidebar');
-  expect(await sidebar.evaluate((element) => element.getBoundingClientRect().height)).toBe(480);
+  expect(await sidebar.evaluate((element) => element.getBoundingClientRect().height)).toBe(400);
   expect(await sidebar.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
     true,
   );
@@ -102,7 +102,7 @@ test('balance visibility can be toggled without changing the dashboard layout', 
   await expect(balance).toHaveText('No accounts yet');
 });
 
-test('settings sits last in the sidebar navigation and saves the dashboard privacy preference', async ({
+test('settings is accessed from the profile menu instead of the sidebar and saves the dashboard privacy preference', async ({
   page,
 }) => {
   await page.goto('/');
@@ -110,8 +110,14 @@ test('settings sits last in the sidebar navigation and saves the dashboard priva
 
   const sidebarNav = page.getByRole('navigation', { name: 'Finance sections' });
   await expect(page.locator('.topbar').getByRole('link', { name: 'Settings' })).toHaveCount(0);
-  await expect(sidebarNav.getByRole('link').last()).toHaveAccessibleName('Settings');
-  await sidebarNav.getByRole('link', { name: 'Settings' }).click();
+  await expect(sidebarNav.getByRole('link', { name: 'Settings' })).toHaveCount(0);
+  await expect(sidebarNav.getByRole('link').last()).toHaveAccessibleName('Reports');
+
+  await page.locator('.profile-menu-trigger').click();
+  await page
+    .getByRole('menu', { name: 'Account options' })
+    .getByRole('menuitem', { name: 'Settings' })
+    .click();
 
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
 
