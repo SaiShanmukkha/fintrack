@@ -91,11 +91,11 @@ export function AuthControls() {
   }
 
   function handleTriggerClick() {
-    if (open && openedByHover.current) {
+    if (openedByHover.current) {
       openedByHover.current = false;
+      setOpen(true);
       return;
     }
-    openedByHover.current = false;
     setOpen((current) => !current);
   }
 

@@ -549,5 +549,5 @@ test('transactions support markdown notes, detail inspection, and a change ledge
   await page.getByRole('alertdialog').getByRole('button', { name: 'Save changes' }).click();
 
   await expect(page.locator('.tx-notes-body h2')).toHaveText('Updated market');
-  await expect(page.locator('.audit-timeline')).toContainText('Updated transaction details');
+  await expect(page.locator('.audit-timeline')).toContainText('Updated notes');
 });

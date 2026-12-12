@@ -774,8 +774,8 @@ async function applyMigrations(db: Db): Promise<void> {
   });
 
   await applyMigration(db, '0010-recycle-bin-receipts-audit-and-markdown-notes', 10, async () => {
-    await db.command({
-      collMod: 'accounts',
+    await ensureCollection(db, {
+      name: 'accounts',
       validator: {
         $jsonSchema: {
           bsonType: 'object',
@@ -807,8 +807,6 @@ async function applyMigrations(db: Db): Promise<void> {
           },
         },
       },
-      validationLevel: 'strict',
-      validationAction: 'error',
     });
     await db
       .collection('accounts')
@@ -817,11 +815,9 @@ async function applyMigrations(db: Db): Promise<void> {
         { name: 'accounts_owner_recycled_updated' },
       );
 
-    await db.command({
-      collMod: 'transactions',
+    await ensureCollection(db, {
+      name: 'transactions',
       validator: transactionValidator(true, true, true, true, 4000, true),
-      validationLevel: 'strict',
-      validationAction: 'error',
     });
 
     await ensureCollection(db, {
