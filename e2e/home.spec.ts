@@ -405,8 +405,8 @@ test('profile menu opens the profile page and moves sign out into the dropdown',
   await menu.getByRole('menuitem', { name: 'Profile' }).click();
 
   await expect(page).toHaveURL(/\/profile$/);
-  await expect(page.getByRole('heading', { name: 'Your profile', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Identity & security' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workspace snapshot' })).toBeVisible();
 });
 
 test('accounts use recycle bin rules and show related transactions on the account detail page', async ({
