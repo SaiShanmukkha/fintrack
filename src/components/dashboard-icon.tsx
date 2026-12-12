@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 
 type IconName =
   | 'activity'
+  | 'alert'
   | 'arrow-down'
+  | 'arrow-left'
   | 'arrow-up'
   | 'bag'
   | 'basket'
@@ -17,31 +19,50 @@ type IconName =
   | 'chevron-down'
   | 'chevron-left'
   | 'chevron-right'
+  | 'close'
   | 'coffee'
   | 'credit-card'
   | 'dots'
+  | 'download'
+  | 'edit'
+  | 'eye'
+  | 'file'
   | 'grid'
   | 'heart'
   | 'help'
   | 'hide'
+  | 'history'
   | 'home'
+  | 'logout'
   | 'menu'
   | 'moon'
   | 'more'
+  | 'paperclip'
   | 'plus'
   | 'receipt'
   | 'repeat'
+  | 'restore'
   | 'search'
   | 'shield'
   | 'settings'
   | 'sliders'
   | 'sun'
   | 'sparkle'
+  | 'trash'
+  | 'upload'
+  | 'user'
   | 'wallet';
 
 const icons: Record<IconName, ReactNode> = {
   activity: <path d="M3 12h4l3-8 4 16 3-8h4" />,
+  alert: (
+    <>
+      <path d="M12 9v4m0 4h.01" />
+      <path d="M10.3 3.8 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z" />
+    </>
+  ),
   'arrow-down': <path d="M12 5v14m-7-5 7 7 7-7" />,
+  'arrow-left': <path d="M19 12H5m6-7-7 7 7 7" />,
   'arrow-up': <path d="M12 19V5m-7 5 7-7 7 7" />,
   bag: <path d="M5 8h14l1 13H4L5 8Zm4 0a3 3 0 0 1 6 0" />,
   basket: <path d="m4 10 2 10h12l2-10H4Zm4 0 4-7 4 7m-4 3v4m-4-4 .5 4m7.5-4-.5 4" />,
@@ -71,6 +92,7 @@ const icons: Record<IconName, ReactNode> = {
   'chevron-down': <path d="m6 9 6 6 6-6" />,
   'chevron-left': <path d="m15 18-6-6 6-6" />,
   'chevron-right': <path d="m9 18 6-6-6-6" />,
+  close: <path d="M18 6 6 18M6 6l12 12" />,
   coffee: (
     <path d="M5 8h12v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Zm12 2h2a2 2 0 0 1 0 4h-2M8 4v2m4-2v2m4-2v2" />
   ),
@@ -85,6 +107,25 @@ const icons: Record<IconName, ReactNode> = {
       <circle cx="5" cy="12" r="1" />
       <circle cx="12" cy="12" r="1" />
       <circle cx="19" cy="12" r="1" />
+    </>
+  ),
+  download: <path d="M12 3v12m-5-5 5 5 5-5M4 19h16" />,
+  edit: (
+    <>
+      <path d="M12 20h9" />
+      <path d="m16.5 3.5 4 4L7 21H3v-4L16.5 3.5Z" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6M8 13h8M8 17h5" />
     </>
   ),
   grid: (
@@ -111,6 +152,18 @@ const icons: Record<IconName, ReactNode> = {
       <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5.5 0 9 7 9 7a16 16 0 0 1-3.1 3.7M6.2 6.2C4.1 7.6 3 10 3 12s3.5 7 9 7c.9 0 1.8-.1 2.5-.4" />
     </>
   ),
+  history: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5M12 7v5l3 2" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="m16 17 5-5-5-5M21 12H9" />
+    </>
+  ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   moon: <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z" />,
   more: (
@@ -120,6 +173,9 @@ const icons: Record<IconName, ReactNode> = {
       <circle cx="12" cy="19" r="1" />
     </>
   ),
+  paperclip: (
+    <path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   receipt: (
     <>
@@ -128,6 +184,12 @@ const icons: Record<IconName, ReactNode> = {
     </>
   ),
   repeat: <path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3" />,
+  restore: (
+    <>
+      <path d="M3 7v6h6" />
+      <path d="M21 17a9 9 0 0 0-15-6.7L3 13" />
+    </>
+  ),
   search: (
     <>
       <circle cx="10.8" cy="10.8" r="6.8" />
@@ -159,6 +221,19 @@ const icons: Record<IconName, ReactNode> = {
     <>
       <path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z" />
       <path d="m19 16 .9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16Z" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" />
+    </>
+  ),
+  upload: <path d="M12 15V3m-5 5 5-5 5 5M4 19h16" />,
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20a8 8 0 0 1 16 0" />
     </>
   ),
   wallet: (

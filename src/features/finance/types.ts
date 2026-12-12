@@ -49,9 +49,24 @@ export type AccountRecord = {
   openingBalanceMinorUnits: number;
   currentBalanceMinorUnits: number;
   archived: boolean;
+  recycledAt: string | null;
+  transactionCount: number;
   createdAt: string;
   updatedAt: string;
   schemaVersion: 1;
+};
+
+export type UpdateAccountInput = {
+  name?: string;
+  institution?: string;
+  type?: AccountType;
+};
+
+export type AccountDetailSummary = {
+  account: AccountRecord;
+  totalInflowMinorUnits: number;
+  totalOutflowMinorUnits: number;
+  transactionCount: number;
 };
 
 export type CategoryRecord = {
@@ -105,7 +120,65 @@ export type TransactionRecord = {
   notes: string;
   transactionDate: string;
   createdAt: string;
+  updatedAt: string | null;
+  receiptCount: number;
   schemaVersion: 1;
+};
+
+export type UpdateTransactionInput = {
+  description?: string;
+  notes?: string;
+  transactionDate?: Date;
+  categoryId?: string;
+};
+
+export type TransactionReceiptRecord = {
+  id: string;
+  transactionId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  createdAt: string;
+};
+
+export type TransactionAuditAction =
+  'created' | 'updated' | 'refund_recorded' | 'receipt_added' | 'receipt_removed';
+
+export type TransactionAuditChange = {
+  field: string;
+  before: string | null;
+  after: string | null;
+};
+
+export type TransactionAuditEntry = {
+  id: string;
+  transactionId: string;
+  action: TransactionAuditAction;
+  actorId: string;
+  actorName: string;
+  summary: string;
+  changes: TransactionAuditChange[];
+  createdAt: string;
+};
+
+export type TransactionDetailRecord = {
+  transaction: TransactionRecord;
+  receipts: TransactionReceiptRecord[];
+  auditLog: TransactionAuditEntry[];
+  refunds: TransactionRecord[];
+  receiptStorageConfigured: boolean;
+};
+
+export type ProfileSummary = {
+  activeAccounts: number;
+  archivedAccounts: number;
+  recycledAccounts: number;
+  activeCategories: number;
+  totalTransactions: number;
+  activeRecurringSchedules: number;
+  activeLoans: number;
+  receiptCount: number;
 };
 
 export type LoanRecord = {

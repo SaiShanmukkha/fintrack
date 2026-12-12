@@ -5,14 +5,23 @@ import {
   jsonResponse,
   readObjectJson,
 } from '@/features/finance/http';
-import { createAccount, listAccounts } from '@/features/finance/repository';
+import { createAccount, listAccounts, listRecycledAccounts } from '@/features/finance/repository';
 import { parseAccountInput, parseMoneyInput } from '@/features/finance/validation';
 
 export async function GET(request: Request) {
-  const includeArchived = new URL(request.url).searchParams.get('includeArchived') === 'true';
+  const params = new URL(request.url).searchParams;
+  const includeArchived = params.get('includeArchived') === 'true';
+  const recycled = params.get('recycled') === 'true';
   try {
     const principal = await getFinancePrincipal();
-    return jsonResponse({ accounts: await listAccounts(principal.subject, includeArchived) });
+    if (recycled) {
+      return jsonResponse({ accounts: await listRecycledAccounts(principal.subject) });
+    }
+    const [accounts, recycledAccounts] = await Promise.all([
+      listAccounts(principal.subject, includeArchived),
+      listRecycledAccounts(principal.subject),
+    ]);
+    return jsonResponse({ accounts, recycledCount: recycledAccounts.length });
   } catch (error) {
     return errorResponse(error, 'accounts.list');
   }

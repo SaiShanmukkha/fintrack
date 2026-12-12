@@ -27,6 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       payment.dueDate,
       payment.transactionDate,
       idempotencyKey,
+      { id: principal.subject, name: principal.name },
     );
     return jsonResponse({ transaction }, 201);
   } catch (error) {

@@ -16,7 +16,7 @@ describe('finance HTTP helpers', () => {
   it('rejects oversized request bodies from the content-length header', async () => {
     const request = new Request('http://localhost/api/finance', {
       method: 'POST',
-      headers: { 'content-length': '10001' },
+      headers: { 'content-length': '16385' },
       body: '{}',
     });
 
@@ -26,7 +26,7 @@ describe('finance HTTP helpers', () => {
   it('limits streamed request bodies when content-length is absent', async () => {
     const request = new Request('http://localhost/api/finance', {
       method: 'POST',
-      body: JSON.stringify({ value: 'x'.repeat(10_000) }),
+      body: JSON.stringify({ value: 'x'.repeat(16_384) }),
     });
 
     await expect(readObjectJson(request)).rejects.toThrow('Request body is too large.');

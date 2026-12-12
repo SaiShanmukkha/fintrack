@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { signIn, signOut, useSession } from 'next-auth/react';
 import { DashboardIcon } from './dashboard-icon';
+import { ConfirmDialog } from './confirm-dialog';
+import { useToast } from './toast-provider';
 import { ThemeToggle } from './theme-toggle';
 import { BrandMark } from './brand-mark';
 
@@ -35,12 +37,19 @@ export function IdentityAdmin({
   directoryApiConfigured: boolean;
 }) {
   const { data: session } = useSession();
+  const toast = useToast();
   const authorized = session?.user.identityAdmin === true;
   const [users, setUsers] = useState<User[]>([]);
   const [first, setFirst] = useState(0);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [updatingUser, setUpdatingUser] = useState(false);
+  const [pendingUserAction, setPendingUserAction] = useState<
+    | { kind: 'toggle'; user: User; nextEnabled: boolean }
+    | { kind: 'role'; user: User; nextRole: 'fintrack-admin' | 'fintrack-viewer' }
+    | null
+  >(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState(emptyForm);
@@ -86,6 +95,33 @@ export function IdentityAdmin({
     setUsers((current) => current.map((user) => (user.id === id ? { ...user, ...changes } : user)));
   }
 
+  async function confirmUserAction() {
+    if (!pendingUserAction) return;
+    setUpdatingUser(true);
+    try {
+      if (pendingUserAction.kind === 'toggle') {
+        await updateUser(pendingUserAction.user.id, { enabled: pendingUserAction.nextEnabled });
+        toast.success({
+          title: pendingUserAction.nextEnabled ? 'User enabled' : 'User disabled',
+          description: `${pendingUserAction.user.username} is now ${pendingUserAction.nextEnabled ? 'active' : 'disabled'}.`,
+        });
+      } else {
+        await updateUser(pendingUserAction.user.id, { financeRole: pendingUserAction.nextRole });
+        toast.success({
+          title: 'Role updated',
+          description: `${pendingUserAction.user.username} now has ${pendingUserAction.nextRole === 'fintrack-admin' ? 'Finance admin' : 'View only'} access.`,
+        });
+      }
+      setPendingUserAction(null);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Could not update user.';
+      setError(message);
+      toast.error({ title: 'Update failed', description: message });
+    } finally {
+      setUpdatingUser(false);
+    }
+  }
+
   async function createUser(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -100,9 +136,9 @@ export function IdentityAdmin({
       const body = (await response.json()) as { user?: { username: string }; error?: string };
       if (!response.ok) throw new Error(body.error ?? 'Could not create user.');
       setForm(emptyForm);
-      setNotice(
-        `Created ${body.user?.username ?? 'user'}. They must change the temporary password at sign-in.`,
-      );
+      const message = `Created ${body.user?.username ?? 'user'}. They must change the temporary password at sign-in.`;
+      setNotice(message);
+      toast.success({ title: 'User created', description: message });
       if (first === 0) {
         const refresh = await fetch('/api/admin/users?first=0', { cache: 'no-store' });
         const page = (await refresh.json()) as UserPage;
@@ -112,7 +148,9 @@ export function IdentityAdmin({
         }
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create user.');
+      const message = cause instanceof Error ? cause.message : 'Could not create user.';
+      setError(message);
+      toast.error({ title: 'Could not create user', description: message });
     } finally {
       setSaving(false);
     }
@@ -313,18 +351,13 @@ export function IdentityAdmin({
                                 aria-label={`Finance role for ${user.username}`}
                                 disabled={user.id === session.user.id}
                                 value={user.financeRole ?? 'fintrack-viewer'}
-                                onChange={(event) =>
-                                  void updateUser(user.id, {
-                                    financeRole: event.target.value as
-                                      'fintrack-admin' | 'fintrack-viewer',
-                                  }).catch((cause) =>
-                                    setError(
-                                      cause instanceof Error
-                                        ? cause.message
-                                        : 'Could not update role.',
-                                    ),
-                                  )
-                                }
+                                onChange={(event) => {
+                                  const nextRole = event.target.value as
+                                    'fintrack-admin' | 'fintrack-viewer';
+                                  if (nextRole !== (user.financeRole ?? 'fintrack-viewer')) {
+                                    setPendingUserAction({ kind: 'role', user, nextRole });
+                                  }
+                                }}
                               >
                                 <option value="fintrack-viewer">View only</option>
                                 <option value="fintrack-admin">Finance admin</option>
@@ -337,14 +370,11 @@ export function IdentityAdmin({
                               type="button"
                               disabled={user.identityAdministrator || user.id === session.user.id}
                               onClick={() =>
-                                void updateUser(user.id, { enabled: !user.enabled }).catch(
-                                  (cause) =>
-                                    setError(
-                                      cause instanceof Error
-                                        ? cause.message
-                                        : 'Could not update user.',
-                                    ),
-                                )
+                                setPendingUserAction({
+                                  kind: 'toggle',
+                                  user,
+                                  nextEnabled: !user.enabled,
+                                })
                               }
                             >
                               {user.enabled ? 'Disable' : 'Enable'}
@@ -387,6 +417,39 @@ export function IdentityAdmin({
           )}
         </section>
       )}
+
+      <ConfirmDialog
+        open={pendingUserAction !== null}
+        title={
+          pendingUserAction?.kind === 'toggle'
+            ? pendingUserAction.nextEnabled
+              ? `Enable ${pendingUserAction.user.username}?`
+              : `Disable ${pendingUserAction.user.username}?`
+            : `Change finance access for ${pendingUserAction?.user.username ?? 'user'}?`
+        }
+        description={
+          pendingUserAction?.kind === 'toggle'
+            ? pendingUserAction.nextEnabled
+              ? 'This user will be able to sign in again immediately.'
+              : 'This user will no longer be able to sign in to FinTrack.'
+            : `Switch this user to ${pendingUserAction?.kind === 'role' && pendingUserAction.nextRole === 'fintrack-admin' ? 'Finance admin' : 'View only'} access?`
+        }
+        confirmLabel={
+          pendingUserAction?.kind === 'toggle'
+            ? pendingUserAction.nextEnabled
+              ? 'Enable user'
+              : 'Disable user'
+            : 'Update role'
+        }
+        tone={
+          pendingUserAction?.kind === 'toggle' && !pendingUserAction.nextEnabled
+            ? 'danger'
+            : 'warning'
+        }
+        busy={updatingUser}
+        onCancel={() => setPendingUserAction(null)}
+        onConfirm={() => void confirmUserAction()}
+      />
     </main>
   );
 }

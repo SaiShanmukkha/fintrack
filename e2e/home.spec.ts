@@ -135,9 +135,11 @@ test('an account can be added and archived', async ({ page }) => {
   await page.getByLabel(/bank or institution/i).fill('Test Bank');
   await page.getByLabel(/starting balance/i).fill('125.50');
   await page.getByRole('button', { name: /save account/i }).click();
-  await expect(page.getByRole('heading', { name: accountName })).toBeVisible();
-  await page.getByRole('button', { name: 'Archive account' }).click();
-  await expect(page.getByText(`${accountName} was archived.`)).toBeVisible();
+  const card = page.locator('.account-card').filter({ hasText: accountName });
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: 'Archive account' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Archive account' }).click();
+  await expect(page.locator('.toast-card').getByText(`${accountName} was archived.`)).toBeVisible();
 });
 
 test('a category can be added and archived', async ({ page }) => {
@@ -151,7 +153,10 @@ test('a category can be added and archived', async ({ page }) => {
   await page.getByRole('button', { name: /create category/i }).click();
   await expect(page.getByText(categoryName, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Archive ${categoryName}` }).click();
-  await expect(page.getByText(`${categoryName} was archived.`)).toBeVisible();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Archive category' }).click();
+  await expect(
+    page.locator('.toast-card').getByText(`${categoryName} was archived.`),
+  ).toBeVisible();
 
   const archivedToggle = page.getByRole('switch', { name: 'Show archived' });
   await expect(archivedToggle).not.toBeChecked();
@@ -257,7 +262,9 @@ test('income, expenses, and transfers update account balances', async ({ page })
 });
 
 test('a recurring payment is recorded once and advances its due date', async ({ page }) => {
-  const checkingName = `Recurring checking ${Date.now()}`;
+  const uniqueSuffix = Date.now();
+  const checkingName = `Recurring checking ${uniqueSuffix}`;
+  const scheduleName = `Playwright rent ${uniqueSuffix}`;
   await page.goto('/accounts');
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(checkingName);
@@ -277,21 +284,23 @@ test('a recurring payment is recorded once and advances its due date', async ({ 
   await expect(page.getByText('Loading your schedules')).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Recurring payments' })).toBeVisible();
   await page.getByRole('button', { name: 'Add a schedule' }).click();
-  await page.getByLabel(/schedule name/i).fill('Playwright rent');
+  await page.getByLabel(/schedule name/i).fill(scheduleName);
   await page.locator('select[name="accountId"]').selectOption(account.id);
   await page.locator('select[name="categoryId"]').selectOption(housing.id);
   await page.locator('input[name="amount"]').fill('200.00');
   await page.getByRole('button', { name: /create schedule/i }).click();
-  const schedule = page.locator('.recurring-card').filter({ hasText: 'Playwright rent' });
+  const schedule = page.locator('.recurring-card').filter({ hasText: scheduleName });
   await expect(schedule).toBeVisible();
   await schedule.getByRole('button', { name: 'Record payment' }).click();
   await expect(
-    page.getByText('Playwright rent was added to your transaction history.'),
+    page.locator('.toast-card').getByText(`${scheduleName} was added to your transaction history.`),
   ).toBeVisible();
   await expect(schedule.getByText(/Last recorded/)).toBeVisible();
   await schedule.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Pause schedule' }).click();
   await expect(schedule.getByText('paused')).toBeVisible();
   await schedule.getByRole('button', { name: 'Resume' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Resume schedule' }).click();
   await expect(schedule.getByText('active')).toBeVisible();
 
   await page.goto('/accounts');
@@ -333,7 +342,9 @@ test('loan payments split interest from principal and update the cash account', 
   await loan.locator('select[name="accountId"]').selectOption(account.id);
   await loan.locator('input[name="amount"]').fill('100.00');
   await loan.getByRole('button', { name: 'Save payment' }).click();
-  await expect(page.getByText(`Payment recorded for ${loanName}.`)).toBeVisible();
+  await expect(
+    page.locator('.toast-card').getByText(`Payment recorded for ${loanName}.`),
+  ).toBeVisible();
   await expect(loan.locator('.loan-card-balance strong')).toHaveText('$910.00');
 
   await loan.getByRole('button', { name: 'Payment history' }).click();
@@ -354,7 +365,9 @@ test('loan payments split interest from principal and update the cash account', 
   await manualLoan.locator('input[name="amount"]').fill('20.00');
   await manualLoan.locator('input[name="interestAmount"]').fill('2.25');
   await manualLoan.getByRole('button', { name: 'Save payment' }).click();
-  await expect(page.getByText(`Payment recorded for ${manualLoanName}.`)).toBeVisible();
+  await expect(
+    page.locator('.toast-card').getByText(`Payment recorded for ${manualLoanName}.`),
+  ).toBeVisible();
   await expect(manualLoan.locator('.loan-card-balance strong')).toHaveText('$32.25');
   await manualLoan.getByRole('button', { name: 'Payment history' }).click();
   await expect(manualLoan.locator('.loan-history')).toContainText('$17.75 principal');
@@ -376,4 +389,165 @@ test('reports show real ledger analytics and allow period selection', async ({ p
   await page.getByRole('combobox', { name: 'Reporting period' }).selectOption('last-3-months');
   await expect(page.getByText(/\d{4}/).first()).toBeVisible();
   await expect(page.getByText(/Each currency is reported separately/)).toBeVisible();
+});
+
+test('profile menu opens the profile page and moves sign out into the dropdown', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForDashboardToLoad(page);
+
+  await expect(page.locator('.topbar').getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  await page.locator('.profile-menu-trigger').click();
+  const menu = page.getByRole('menu', { name: 'Account options' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Profile' }).click();
+
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workspace snapshot' })).toBeVisible();
+});
+
+test('accounts use recycle bin rules and show related transactions on the account detail page', async ({
+  page,
+}) => {
+  const emptyAccountName = `Empty bin account ${Date.now()}`;
+  const activeAccountName = `Detail account ${Date.now()}`;
+
+  await page.goto('/accounts');
+  await waitForAccountsToLoad(page);
+
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(emptyAccountName);
+  await page.getByLabel(/starting balance/i).fill('0.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+
+  const emptyCard = page.locator('.account-card').filter({ hasText: emptyAccountName });
+  await expect(emptyCard).toBeVisible();
+  await emptyCard.getByRole('button', { name: `Move ${emptyAccountName} to recycle bin` }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to recycle bin' }).click();
+  await expect(emptyCard).toBeHidden();
+
+  await page.getByRole('tab', { name: /recycle bin/i }).click();
+  const recycledEmptyCard = page.locator('.account-card').filter({ hasText: emptyAccountName });
+  await expect(recycledEmptyCard).toBeVisible();
+  await recycledEmptyCard.getByRole('button', { name: 'Delete permanently' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(recycledEmptyCard).toBeHidden();
+
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(activeAccountName);
+  await page.getByLabel(/starting balance/i).fill('250.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+  await expect(page.locator('.account-card').filter({ hasText: activeAccountName })).toBeVisible();
+
+  const accountResponse = await page.request.get('/api/accounts');
+  const { accounts } = await accountResponse.json();
+  const detailAccount = accounts.find(
+    (account: { name: string }) => account.name === activeAccountName,
+  );
+  const categoryResponse = await page.request.get('/api/categories');
+  const { categories } = await categoryResponse.json();
+  const groceries = categories.find(
+    (category: { name: string; type: string }) =>
+      category.name === 'Groceries' && category.type === 'expense',
+  );
+
+  await page.goto('/transactions');
+  await expect(page.getByText('Loading your ledger')).toBeHidden();
+  await page.getByRole('button', { name: 'Add transaction' }).click();
+  await page.locator('select[name="accountId"]').selectOption(detailAccount.id);
+  await page.locator('select[name="categoryId"]').selectOption(groceries.id);
+  await page.locator('input[name="amount"]').fill('42.50');
+  await page.locator('input[name="description"]').fill('Account detail coffee run');
+  await page.getByRole('button', { name: /save transaction/i }).click();
+  await expect(
+    page
+      .locator('.ledger-row')
+      .filter({ hasText: activeAccountName })
+      .filter({ hasText: 'Account detail coffee run' }),
+  ).toBeVisible();
+
+  await page.goto('/accounts');
+  await waitForAccountsToLoad(page);
+  const activeCard = page.locator('.account-card').filter({ hasText: activeAccountName });
+  await activeCard
+    .getByRole('button', { name: `Move ${activeAccountName} to recycle bin` })
+    .click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to recycle bin' }).click();
+  await page.getByRole('tab', { name: /recycle bin/i }).click();
+  const recycledActiveCard = page.locator('.account-card').filter({ hasText: activeAccountName });
+  await expect(recycledActiveCard).toBeVisible();
+  await expect(recycledActiveCard.getByRole('button', { name: 'Has transactions' })).toBeDisabled();
+  await recycledActiveCard.getByRole('button', { name: 'Restore' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore account' }).click();
+
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
+  await page
+    .locator('.account-card')
+    .filter({ hasText: activeAccountName })
+    .getByRole('link', { name: `View details for ${activeAccountName}` })
+    .click();
+  await expect(page.getByRole('heading', { name: activeAccountName })).toBeVisible();
+  await expect(page.getByText('Account detail coffee run')).toBeVisible();
+});
+
+test('transactions support markdown notes, detail inspection, and a change ledger', async ({
+  page,
+}) => {
+  const accountName = `Markdown account ${Date.now()}`;
+  const description = `Markdown ledger test ${Date.now()}`;
+
+  await page.goto('/accounts');
+  await waitForAccountsToLoad(page);
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await page.getByLabel(/account name/i).fill(accountName);
+  await page.getByLabel(/starting balance/i).fill('500.00');
+  await page.getByRole('button', { name: /save account/i }).click();
+  await expect(page.locator('.account-card').filter({ hasText: accountName })).toBeVisible();
+
+  const accountResponse = await page.request.get('/api/accounts');
+  const { accounts } = await accountResponse.json();
+  const account = accounts.find((item: { name: string }) => item.name === accountName);
+  const categoryResponse = await page.request.get('/api/categories');
+  const { categories } = await categoryResponse.json();
+  const groceries = categories.find(
+    (category: { name: string; type: string }) =>
+      category.name === 'Groceries' && category.type === 'expense',
+  );
+
+  await page.goto('/transactions');
+  await expect(page.getByText('Loading your ledger')).toBeHidden();
+  await page.getByRole('button', { name: 'Add transaction' }).click();
+  await page.locator('select[name="accountId"]').selectOption(account.id);
+  await page.locator('select[name="categoryId"]').selectOption(groceries.id);
+  await page.locator('input[name="amount"]').fill('33.75');
+  await page.locator('input[name="description"]').fill(description);
+
+  const notesBox = page.locator('.md-editor-textarea');
+  await notesBox.fill('## Weekly market\n\n- **Organic apples**\n- `INV-404`');
+  await page.getByRole('tab', { name: 'Preview' }).click();
+  await expect(page.locator('.md-editor-preview h2')).toHaveText('Weekly market');
+  await expect(page.locator('.md-editor-preview strong')).toHaveText('Organic apples');
+
+  await page.getByRole('button', { name: /save transaction/i }).click();
+  const row = page.locator('.ledger-row').filter({ hasText: description });
+  await expect(row).toBeVisible();
+  await row.getByRole('link', { name: description }).click();
+
+  await expect(page).toHaveURL(/\/transactions\/[a-f0-9]{24}$/);
+  await expect(page.getByRole('heading', { name: description })).toBeVisible();
+  await expect(page.locator('.tx-notes-body h2')).toHaveText('Weekly market');
+  await expect(page.getByRole('heading', { name: /change ledger/i })).toBeVisible();
+  await expect(page.locator('.audit-timeline')).toContainText('Created expense transaction');
+
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await page.locator('#edit-transaction-notes').fill('## Updated market\n\n- Bread');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Save changes' }).click();
+
+  await expect(page.locator('.tx-notes-body h2')).toHaveText('Updated market');
+  await expect(page.locator('.audit-timeline')).toContainText('Updated notes');
 });

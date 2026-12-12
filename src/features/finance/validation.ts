@@ -21,14 +21,31 @@ import {
   type ManualTransactionType,
   type TransactionFilters,
   type TransactionType,
+  type UpdateAccountInput,
+  type UpdateTransactionInput,
 } from './types';
 
 export const supportedCurrencies = ['USD', 'CAD', 'EUR', 'GBP', 'INR', 'JPY'] as const;
+export const maxTransactionNotesLength = 4000;
 
 export class InputValidationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'InputValidationError';
+  }
+}
+
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotFoundError';
   }
 }
 
@@ -267,7 +284,11 @@ export function parseLoanPaymentInput(input: unknown): CreateLoanPaymentInput {
       : undefined;
   const description = text(value.description, 'Description', 120);
   const notes = typeof value.notes === 'string' ? value.notes.trim() : '';
-  if (notes.length > 500) throw new InputValidationError('Notes must be 500 characters or fewer.');
+  if (notes.length > maxTransactionNotesLength) {
+    throw new InputValidationError(
+      `Notes must be ${maxTransactionNotesLength} characters or fewer.`,
+    );
+  }
   return {
     accountId,
     amount,
@@ -276,6 +297,66 @@ export function parseLoanPaymentInput(input: unknown): CreateLoanPaymentInput {
     notes,
     transactionDate: parseCalendarDate(value.transactionDate, 'payment date'),
   };
+}
+
+export function parseUpdateAccountInput(input: unknown): UpdateAccountInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Account details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const patch: UpdateAccountInput = {};
+  if (value.name !== undefined) {
+    patch.name = text(value.name, 'Account name', 80);
+  }
+  if (value.institution !== undefined) {
+    if (typeof value.institution !== 'string') {
+      throw new InputValidationError('Institution must be text.');
+    }
+    patch.institution = value.institution.trim().slice(0, 80);
+  }
+  if (value.type !== undefined) {
+    if (typeof value.type !== 'string' || !accountTypes.includes(value.type as AccountType)) {
+      throw new InputValidationError('Choose a valid account type.');
+    }
+    patch.type = value.type as AccountType;
+  }
+  if (Object.keys(patch).length === 0) {
+    throw new InputValidationError('Provide at least one account field to update.');
+  }
+  return patch;
+}
+
+export function parseUpdateTransactionInput(input: unknown): UpdateTransactionInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Transaction details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const patch: UpdateTransactionInput = {};
+  if (value.description !== undefined) {
+    patch.description = text(value.description, 'Description', 120);
+  }
+  if (value.notes !== undefined) {
+    if (typeof value.notes !== 'string') {
+      throw new InputValidationError('Notes must be text.');
+    }
+    const notes = value.notes.trim();
+    if (notes.length > maxTransactionNotesLength) {
+      throw new InputValidationError(
+        `Notes must be ${maxTransactionNotesLength} characters or fewer.`,
+      );
+    }
+    patch.notes = notes;
+  }
+  if (value.transactionDate !== undefined) {
+    patch.transactionDate = parseCalendarDate(value.transactionDate, 'transaction date');
+  }
+  if (value.categoryId !== undefined) {
+    patch.categoryId = objectIdText(value.categoryId, 'category');
+  }
+  if (Object.keys(patch).length === 0) {
+    throw new InputValidationError('Provide at least one transaction field to update.');
+  }
+  return patch;
 }
 
 function objectIdText(value: unknown, label: string): string {
@@ -310,7 +391,11 @@ export function parseTransactionInput(input: unknown): CreateTransactionInput {
   const amount = text(value.amount, 'Amount', 20);
   const description = text(value.description, 'Description', 120);
   const notes = typeof value.notes === 'string' ? value.notes.trim() : '';
-  if (notes.length > 500) throw new InputValidationError('Notes must be 500 characters or fewer.');
+  if (notes.length > maxTransactionNotesLength) {
+    throw new InputValidationError(
+      `Notes must be ${maxTransactionNotesLength} characters or fewer.`,
+    );
+  }
   if (
     typeof value.transactionDate !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}$/.test(value.transactionDate)
@@ -345,7 +430,11 @@ export function parseRefundInput(input: unknown): CreateRefundInput {
   const accountId = objectIdText(value.accountId, 'account');
   const description = text(value.description, 'Description', 120);
   const notes = typeof value.notes === 'string' ? value.notes.trim() : '';
-  if (notes.length > 500) throw new InputValidationError('Notes must be 500 characters or fewer.');
+  if (notes.length > maxTransactionNotesLength) {
+    throw new InputValidationError(
+      `Notes must be ${maxTransactionNotesLength} characters or fewer.`,
+    );
+  }
   if (
     typeof value.transactionDate !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}$/.test(value.transactionDate)
@@ -475,7 +564,7 @@ export function parseTransactionFilters(params: URLSearchParams): TransactionFil
 }
 
 export function parseObjectJson(raw: string): unknown {
-  if (raw.length > 10_000) {
+  if (raw.length > 16_384) {
     throw new InputValidationError('Request body is too large.');
   }
   try {

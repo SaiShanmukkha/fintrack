@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import { useToast } from '@/components/toast-provider';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
 import type {
@@ -37,6 +39,7 @@ function prettyDate(value: string): string {
 
 export function RecurringManagement() {
   const canManage = useCanManageFinance();
+  const toast = useToast();
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [schedules, setSchedules] = useState<RecurringScheduleRecord[]>([]);
@@ -49,6 +52,8 @@ export function RecurringManagement() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [busyScheduleId, setBusyScheduleId] = useState('');
+  const [pendingStatusSchedule, setPendingStatusSchedule] =
+    useState<RecurringScheduleRecord | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const createRequest = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -135,12 +140,15 @@ export function RecurringManagement() {
       formElement.reset();
       createRequest.current = null;
       setShowForm(false);
-      setSuccess(`${body.schedule.name} was added to your schedule.`);
+      const message = `${body.schedule.name} was added to your schedule.`;
+      setSuccess(message);
+      toast.success({ title: 'Schedule created', description: message });
       await loadData();
     } catch (saveError) {
-      setError(
-        saveError instanceof Error ? saveError.message : 'Could not save recurring schedule.',
-      );
+      const message =
+        saveError instanceof Error ? saveError.message : 'Could not save recurring schedule.';
+      setError(message);
+      toast.error({ title: 'Could not save schedule', description: message });
     } finally {
       setIsSaving(false);
     }
@@ -159,10 +167,19 @@ export function RecurringManagement() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not update schedule.');
-      setSuccess(`${schedule.name} is ${status}.`);
+      const message = `${schedule.name} is ${status}.`;
+      setSuccess(message);
+      toast.success({
+        title: status === 'paused' ? 'Schedule paused' : 'Schedule resumed',
+        description: message,
+      });
+      setPendingStatusSchedule(null);
       await loadData();
     } catch (updateError) {
-      setError(updateError instanceof Error ? updateError.message : 'Could not update schedule.');
+      const message =
+        updateError instanceof Error ? updateError.message : 'Could not update schedule.';
+      setError(message);
+      toast.error({ title: 'Update failed', description: message });
     } finally {
       setBusyScheduleId('');
     }
@@ -186,10 +203,15 @@ export function RecurringManagement() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not record payment.');
-      setSuccess(`${schedule.name} was added to your transaction history.`);
+      const message = `${schedule.name} was added to your transaction history.`;
+      setSuccess(message);
+      toast.success({ title: 'Payment recorded', description: message });
       await loadData();
     } catch (paymentError) {
-      setError(paymentError instanceof Error ? paymentError.message : 'Could not record payment.');
+      const message =
+        paymentError instanceof Error ? paymentError.message : 'Could not record payment.';
+      setError(message);
+      toast.error({ title: 'Could not record payment', description: message });
     } finally {
       setBusyScheduleId('');
     }
@@ -448,7 +470,7 @@ export function RecurringManagement() {
                       <button
                         className="filter-button"
                         type="button"
-                        onClick={() => void updateStatus(schedule)}
+                        onClick={() => setPendingStatusSchedule(schedule)}
                         disabled={busy}
                       >
                         {busy ? 'Updating…' : schedule.status === 'active' ? 'Pause' : 'Resume'}
@@ -461,6 +483,29 @@ export function RecurringManagement() {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={pendingStatusSchedule !== null}
+        title={
+          pendingStatusSchedule?.status === 'active'
+            ? `Pause "${pendingStatusSchedule.name}"?`
+            : `Resume "${pendingStatusSchedule?.name ?? 'schedule'}"?`
+        }
+        description={
+          pendingStatusSchedule?.status === 'active'
+            ? 'Paused schedules stop showing due reminders until you resume them. Existing ledger entries stay intact.'
+            : 'This schedule will resume tracking upcoming due dates.'
+        }
+        confirmLabel={
+          pendingStatusSchedule?.status === 'active' ? 'Pause schedule' : 'Resume schedule'
+        }
+        tone={pendingStatusSchedule?.status === 'active' ? 'warning' : 'primary'}
+        busy={busyScheduleId !== ''}
+        onCancel={() => setPendingStatusSchedule(null)}
+        onConfirm={() => {
+          if (pendingStatusSchedule) void updateStatus(pendingStatusSchedule);
+        }}
+      />
     </div>
   );
 }

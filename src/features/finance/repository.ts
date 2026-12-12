@@ -2,10 +2,20 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 import { ObjectId, type ClientSession, type Collection, type Db, type Document } from 'mongodb';
+import { formatMoney } from '@/lib/format-money';
 import { getDatabase, getMongoClient } from './mongodb';
 import { applyFinanceMigrations } from './migrations';
 import {
+  deleteReceiptObject,
+  getReceiptObject,
+  isReceiptStorageConfigured,
+  maximumReceiptsPerTransaction,
+  putReceiptObject,
+  validateReceiptUpload,
+} from './receipt-storage';
+import {
   defaultCategories,
+  type AccountDetailSummary,
   type AccountRecord,
   type CategoryRecord,
   type CreateLoanInput,
@@ -18,13 +28,23 @@ import {
   type LoanInterestMethod,
   type LoanRecord,
   type LoanStatus,
+  type ProfileSummary,
   type RecurringScheduleRecord,
   type RecurringStatus,
+  type TransactionAuditAction,
+  type TransactionAuditChange,
+  type TransactionAuditEntry,
+  type TransactionDetailRecord,
   type TransactionFilters,
+  type TransactionReceiptRecord,
   type TransactionRecord,
+  type UpdateAccountInput,
+  type UpdateTransactionInput,
 } from './types';
 import {
+  ConflictError,
   InputValidationError,
+  NotFoundError,
   normalizeName,
   parseMoneyInput,
   parsePositiveMoneyInput,
@@ -46,6 +66,7 @@ type AccountDocument = {
   currency: string;
   openingBalanceMinorUnits: number;
   archived: boolean;
+  recycledAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   schemaVersion: 1;
@@ -89,7 +110,43 @@ type TransactionDocument = {
   notes: string;
   transactionDate: Date;
   createdAt: Date;
+  updatedAt?: Date | null;
   schemaVersion: 1;
+};
+
+type TransactionReceiptDocument = {
+  _id: ObjectId;
+  ownerId: string;
+  transactionId: ObjectId;
+  storageKey: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  createdAt: Date;
+  schemaVersion: 1;
+};
+
+type TransactionAuditDocument = {
+  _id: ObjectId;
+  ownerId: string;
+  transactionId: ObjectId;
+  action: TransactionAuditAction;
+  actorId: string;
+  actorName: string;
+  summary: string;
+  changes: TransactionAuditChange[];
+  createdAt: Date;
+  schemaVersion: 1;
+};
+
+export type AuditActor = {
+  id: string;
+  name?: string;
+};
+
+const notRecycledAccountFilter: Document = {
+  $or: [{ recycledAt: null }, { recycledAt: { $exists: false } }],
 };
 
 type LoanDocument = {
@@ -152,6 +209,44 @@ function transactionCollection(db: Db): Collection<TransactionDocument> {
 
 function loanCollection(db: Db): Collection<LoanDocument> {
   return db.collection<LoanDocument>('loans');
+}
+
+function receiptCollection(db: Db): Collection<TransactionReceiptDocument> {
+  return db.collection<TransactionReceiptDocument>('transaction_receipts');
+}
+
+function auditLogCollection(db: Db): Collection<TransactionAuditDocument> {
+  return db.collection<TransactionAuditDocument>('transaction_audit_logs');
+}
+
+async function recordTransactionAudit(
+  db: Db,
+  input: {
+    ownerId: string;
+    transactionId: ObjectId;
+    action: TransactionAuditAction;
+    actor?: AuditActor;
+    summary: string;
+    changes: TransactionAuditChange[];
+    createdAt?: Date;
+  },
+  session?: ClientSession,
+): Promise<void> {
+  await auditLogCollection(db).insertOne(
+    {
+      _id: new ObjectId(),
+      ownerId: input.ownerId,
+      transactionId: input.transactionId,
+      action: input.action,
+      actorId: input.actor?.id || input.ownerId,
+      actorName: input.actor?.name?.trim() || 'Account owner',
+      summary: input.summary.slice(0, 240),
+      changes: input.changes,
+      createdAt: input.createdAt ?? new Date(),
+      schemaVersion: 1,
+    },
+    session ? { session } : undefined,
+  );
 }
 
 function transactionFingerprint(input: CreateTransactionInput): string {
@@ -340,6 +435,7 @@ export async function createLoanPayment(
   loanId: string,
   input: CreateLoanPaymentInput,
   idempotencyKey: string,
+  actor?: AuditActor,
 ): Promise<TransactionRecord> {
   if (!ObjectId.isValid(loanId)) throw new InputValidationError('Choose a valid loan.');
   if (!ObjectId.isValid(input.accountId))
@@ -387,7 +483,12 @@ export async function createLoanPayment(
       }
       rejectFutureLedgerDate(input.transactionDate, 'Payment date');
       const account = await accountCollection(db).findOne(
-        { _id: new ObjectId(input.accountId), ownerId, archived: false },
+        {
+          _id: new ObjectId(input.accountId),
+          ownerId,
+          archived: false,
+          ...notRecycledAccountFilter,
+        },
         { session },
       );
       if (!account) throw new InputValidationError('Choose an active account.');
@@ -504,6 +605,28 @@ export async function createLoanPayment(
         schemaVersion: 1,
       };
       await transactions.insertOne(payment, { session });
+      await recordTransactionAudit(
+        db,
+        {
+          ownerId,
+          transactionId: payment._id,
+          action: 'created',
+          actor,
+          summary: `Recorded loan payment for ${loan.name}`,
+          changes: [
+            { field: 'Amount', before: null, after: formatMoney(amountMinorUnits, loan.currency) },
+            {
+              field: 'Principal / Interest',
+              before: null,
+              after: `${formatMoney(allocation.principalMinorUnits, loan.currency)} / ${formatMoney(allocation.interestMinorUnits, loan.currency)}`,
+            },
+            { field: 'Account', before: null, after: account.name },
+            { field: 'Date', before: null, after: dateOnly(input.transactionDate) },
+          ],
+          createdAt: payment.createdAt,
+        },
+        session,
+      );
       document = payment;
     });
   } catch (error) {
@@ -572,19 +695,14 @@ async function seedDefaultCategories(db: Db, ownerId: string): Promise<void> {
   }
 }
 
-export async function listAccounts(
+async function hydrateAccountRecords(
+  db: Db,
   ownerId: string,
-  includeArchived = false,
+  documents: AccountDocument[],
 ): Promise<AccountRecord[]> {
-  const db = await database();
-  const query: Document = { ownerId };
-  if (!includeArchived) query.archived = false;
-  const documents = await accountCollection(db)
-    .find(query)
-    .sort({ archived: 1, updatedAt: -1 })
-    .toArray();
+  if (documents.length === 0) return [];
   const movements = await transactionCollection(db)
-    .aggregate<{ _id: ObjectId; netMinorUnits: number }>([
+    .aggregate<{ _id: ObjectId; netMinorUnits: number; txCount: number }>([
       { $match: { ownerId } },
       {
         $project: {
@@ -598,25 +716,37 @@ export async function listAccounts(
                   { $multiply: ['$amountMinorUnits', -1] },
                 ],
               },
+              count: 1,
             },
             {
               accountId: '$destinationAccountId',
               delta: { $cond: [{ $eq: ['$type', 'transfer'] }, '$amountMinorUnits', 0] },
+              count: { $cond: [{ $eq: ['$type', 'transfer'] }, 1, 0] },
             },
           ],
         },
       },
       { $unwind: '$effects' },
-      { $match: { 'effects.accountId': { $ne: null }, 'effects.delta': { $ne: 0 } } },
-      { $group: { _id: '$effects.accountId', netMinorUnits: { $sum: '$effects.delta' } } },
+      { $match: { 'effects.accountId': { $ne: null } } },
+      {
+        $group: {
+          _id: '$effects.accountId',
+          netMinorUnits: { $sum: '$effects.delta' },
+          txCount: { $sum: '$effects.count' },
+        },
+      },
     ])
     .toArray();
-  const movementByAccount = new Map(
-    movements.map(({ _id, netMinorUnits }) => [_id.toHexString(), netMinorUnits]),
+  const statsByAccount = new Map(
+    movements.map(({ _id, netMinorUnits, txCount }) => [
+      _id.toHexString(),
+      { netMinorUnits, txCount },
+    ]),
   );
   return documents.map((document) => {
+    const stats = statsByAccount.get(document._id.toHexString());
     const currentBalanceMinorUnits =
-      document.openingBalanceMinorUnits + (movementByAccount.get(document._id.toHexString()) ?? 0);
+      document.openingBalanceMinorUnits + (stats?.netMinorUnits ?? 0);
     if (!Number.isSafeInteger(currentBalanceMinorUnits)) {
       throw new Error(
         `Account balance exceeds the supported precision for account ${document._id}.`,
@@ -631,11 +761,105 @@ export async function listAccounts(
       openingBalanceMinorUnits: document.openingBalanceMinorUnits,
       currentBalanceMinorUnits,
       archived: document.archived,
+      recycledAt: document.recycledAt ? document.recycledAt.toISOString() : null,
+      transactionCount: stats?.txCount ?? 0,
       createdAt: document.createdAt.toISOString(),
       updatedAt: document.updatedAt.toISOString(),
       schemaVersion: document.schemaVersion,
     };
   });
+}
+
+export async function listAccounts(
+  ownerId: string,
+  includeArchived = false,
+): Promise<AccountRecord[]> {
+  const db = await database();
+  const query: Document = { ownerId, ...notRecycledAccountFilter };
+  if (!includeArchived) query.archived = false;
+  const documents = await accountCollection(db)
+    .find(query)
+    .sort({ archived: 1, updatedAt: -1 })
+    .toArray();
+  return hydrateAccountRecords(db, ownerId, documents);
+}
+
+export async function listRecycledAccounts(ownerId: string): Promise<AccountRecord[]> {
+  const db = await database();
+  const documents = await accountCollection(db)
+    .find({ ownerId, recycledAt: { $type: 'date' } })
+    .sort({ recycledAt: -1 })
+    .toArray();
+  return hydrateAccountRecords(db, ownerId, documents);
+}
+
+export async function getAccountDetail(
+  ownerId: string,
+  id: string,
+): Promise<AccountDetailSummary | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const db = await database();
+  const accountId = new ObjectId(id);
+  const document = await accountCollection(db).findOne({ _id: accountId, ownerId });
+  if (!document) return null;
+  const [hydrated] = await hydrateAccountRecords(db, ownerId, [document]);
+  const [flowSummary] = await transactionCollection(db)
+    .aggregate<{ inflow: number; outflow: number }>([
+      { $match: { ownerId, $or: [{ accountId }, { destinationAccountId: accountId }] } },
+      {
+        $project: {
+          inflow: {
+            $cond: [
+              {
+                $or: [
+                  {
+                    $and: [
+                      { $eq: ['$accountId', accountId] },
+                      { $in: ['$type', ['income', 'refund']] },
+                    ],
+                  },
+                  {
+                    $and: [
+                      { $eq: ['$destinationAccountId', accountId] },
+                      { $eq: ['$type', 'transfer'] },
+                    ],
+                  },
+                ],
+              },
+              '$amountMinorUnits',
+              0,
+            ],
+          },
+          outflow: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$accountId', accountId] },
+                  { $in: ['$type', ['expense', 'transfer', 'loan-payment']] },
+                ],
+              },
+              '$amountMinorUnits',
+              0,
+            ],
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          inflow: { $sum: '$inflow' },
+          outflow: { $sum: '$outflow' },
+        },
+      },
+    ])
+    .toArray();
+
+  return {
+    account: hydrated,
+    totalInflowMinorUnits: flowSummary?.inflow ?? 0,
+    totalOutflowMinorUnits: flowSummary?.outflow ?? 0,
+    transactionCount: hydrated.transactionCount,
+  };
 }
 
 export async function createAccount(
@@ -644,12 +868,13 @@ export async function createAccount(
 ): Promise<AccountRecord> {
   const db = await database();
   const now = new Date();
-  const document = {
+  const document: AccountDocument = {
     _id: new ObjectId(),
     ownerId,
     ...input,
     normalizedName: normalizeName(input.name),
     archived: false,
+    recycledAt: null,
     createdAt: now,
     updatedAt: now,
     schemaVersion: 1 as const,
@@ -664,10 +889,39 @@ export async function createAccount(
     openingBalanceMinorUnits: input.openingBalanceMinorUnits,
     currentBalanceMinorUnits: input.openingBalanceMinorUnits,
     archived: false,
+    recycledAt: null,
+    transactionCount: 0,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     schemaVersion: 1,
   };
+}
+
+export async function updateAccount(
+  ownerId: string,
+  id: string,
+  patch: UpdateAccountInput,
+): Promise<AccountRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const db = await database();
+  const accountId = new ObjectId(id);
+  const current = await accountCollection(db).findOne({
+    _id: accountId,
+    ownerId,
+    ...notRecycledAccountFilter,
+  });
+  if (!current) return null;
+  const set: Document = { updatedAt: new Date() };
+  if (patch.name !== undefined) {
+    set.name = patch.name;
+    set.normalizedName = normalizeName(patch.name);
+  }
+  if (patch.institution !== undefined) set.institution = patch.institution;
+  if (patch.type !== undefined) set.type = patch.type;
+  await accountCollection(db).updateOne({ _id: accountId, ownerId }, { $set: set });
+  const updated = await accountCollection(db).findOne({ _id: accountId, ownerId });
+  if (!updated) return null;
+  return (await hydrateAccountRecords(db, ownerId, [updated]))[0];
 }
 
 export async function setAccountArchived(
@@ -678,10 +932,63 @@ export async function setAccountArchived(
   if (!ObjectId.isValid(id)) return false;
   const db = await database();
   const result = await accountCollection(db).updateOne(
-    { _id: new ObjectId(id), ownerId },
+    { _id: new ObjectId(id), ownerId, ...notRecycledAccountFilter },
     { $set: { archived, updatedAt: new Date() } },
   );
   return result.matchedCount === 1;
+}
+
+export async function moveAccountToRecycleBin(ownerId: string, id: string): Promise<boolean> {
+  if (!ObjectId.isValid(id)) return false;
+  const db = await database();
+  const now = new Date();
+  const result = await accountCollection(db).updateOne(
+    { _id: new ObjectId(id), ownerId, ...notRecycledAccountFilter },
+    { $set: { recycledAt: now, updatedAt: now } },
+  );
+  return result.matchedCount === 1;
+}
+
+export async function restoreAccountFromRecycleBin(ownerId: string, id: string): Promise<boolean> {
+  if (!ObjectId.isValid(id)) return false;
+  const db = await database();
+  const result = await accountCollection(db).updateOne(
+    { _id: new ObjectId(id), ownerId, recycledAt: { $type: 'date' } },
+    { $set: { recycledAt: null, updatedAt: new Date() } },
+  );
+  return result.matchedCount === 1;
+}
+
+export async function permanentlyDeleteRecycledAccount(
+  ownerId: string,
+  id: string,
+): Promise<boolean> {
+  if (!ObjectId.isValid(id)) return false;
+  const db = await database();
+  const accountId = new ObjectId(id);
+  const account = await accountCollection(db).findOne({ _id: accountId, ownerId });
+  if (!account) return false;
+  if (!account.recycledAt) {
+    throw new ConflictError('Move this account to the recycle bin before permanently deleting it.');
+  }
+  const [transactionCount, scheduleCount] = await Promise.all([
+    transactionCollection(db).countDocuments({
+      ownerId,
+      $or: [{ accountId }, { destinationAccountId: accountId }],
+    }),
+    db.collection('recurring_schedules').countDocuments({ ownerId, accountId }),
+  ]);
+  if (transactionCount > 0 || scheduleCount > 0) {
+    throw new ConflictError(
+      'Accounts with transactions or recurring schedules cannot be permanently deleted. Keep this account in the recycle bin or restore it.',
+    );
+  }
+  const deleted = await accountCollection(db).deleteOne({
+    _id: accountId,
+    ownerId,
+    recycledAt: { $type: 'date' },
+  });
+  return deleted.deletedCount === 1;
 }
 
 export async function listCategories(
@@ -810,13 +1117,15 @@ function transactionRecord(
   accountNames: Map<string, string>,
   categoryNames: Map<string, string>,
   loanNames: Map<string, string>,
+  receiptCounts: Map<string, number> = new Map(),
 ): TransactionRecord {
   const accountId = document.accountId.toHexString();
   const destinationAccountId = document.destinationAccountId?.toHexString() ?? null;
   const categoryId = document.categoryId?.toHexString() ?? null;
   const loanId = document.loanId?.toHexString() ?? null;
+  const id = document._id.toHexString();
   return {
-    id: document._id.toHexString(),
+    id,
     type: document.type,
     accountId,
     accountName: accountNames.get(accountId) ?? 'Unavailable account',
@@ -840,6 +1149,8 @@ function transactionRecord(
     notes: document.notes,
     transactionDate: document.transactionDate.toISOString().slice(0, 10),
     createdAt: document.createdAt.toISOString(),
+    updatedAt: document.updatedAt ? document.updatedAt.toISOString() : null,
+    receiptCount: receiptCounts.get(id) ?? 0,
     schemaVersion: document.schemaVersion,
   };
 }
@@ -848,6 +1159,7 @@ export async function createTransaction(
   ownerId: string,
   input: CreateTransactionInput,
   idempotencyKey: string,
+  actor?: AuditActor,
 ): Promise<TransactionRecord> {
   if (!ObjectId.isValid(input.accountId)) {
     throw new InputValidationError('Choose an active account.');
@@ -870,6 +1182,7 @@ export async function createTransaction(
     _id: sourceAccountId,
     ownerId,
     archived: false,
+    ...notRecycledAccountFilter,
   });
   if (!sourceAccount) throw new InputValidationError('Choose an active account.');
 
@@ -889,6 +1202,7 @@ export async function createTransaction(
       _id: destinationAccountId,
       ownerId,
       archived: false,
+      ...notRecycledAccountFilter,
     });
     if (!destinationAccount)
       throw new InputValidationError('Choose an active destination account.');
@@ -957,6 +1271,29 @@ export async function createTransaction(
   }
   const categoryNames = new Map<string, string>();
   if (category && categoryId) categoryNames.set(categoryId.toHexString(), category.name);
+  await recordTransactionAudit(db, {
+    ownerId,
+    transactionId: document._id,
+    action: 'created',
+    actor,
+    summary: `Created ${input.type} transaction`,
+    changes: [
+      { field: 'Description', before: null, after: input.description },
+      {
+        field: 'Amount',
+        before: null,
+        after: formatMoney(amountMinorUnits, sourceAccount.currency),
+      },
+      { field: 'Account', before: null, after: sourceAccount.name },
+      ...(destinationAccount
+        ? [{ field: 'Destination account', before: null, after: destinationAccount.name }]
+        : []),
+      ...(category ? [{ field: 'Category', before: null, after: category.name }] : []),
+      { field: 'Date', before: null, after: dateOnly(input.transactionDate) },
+      ...(input.notes ? [{ field: 'Notes', before: null, after: input.notes }] : []),
+    ],
+    createdAt: now,
+  });
   return transactionRecord(document, accountNames, categoryNames, new Map());
 }
 
@@ -980,6 +1317,7 @@ export async function createRefund(
   originalTransactionId: string,
   input: CreateRefundInput,
   idempotencyKey: string,
+  actor?: AuditActor,
 ): Promise<TransactionRecord> {
   if (!ObjectId.isValid(originalTransactionId)) {
     throw new InputValidationError('Choose a valid expense to refund.');
@@ -1022,7 +1360,12 @@ export async function createRefund(
         );
       }
       const refundAccount = await accountCollection(db).findOne(
-        { _id: new ObjectId(input.accountId), ownerId, archived: false },
+        {
+          _id: new ObjectId(input.accountId),
+          ownerId,
+          archived: false,
+          ...notRecycledAccountFilter,
+        },
         { session },
       );
       if (!refundAccount) throw new InputValidationError('Choose an active refund account.');
@@ -1075,6 +1418,53 @@ export async function createRefund(
         schemaVersion: 1,
       };
       await collection.insertOne(refund, { session });
+      await Promise.all([
+        recordTransactionAudit(
+          db,
+          {
+            ownerId,
+            transactionId: refund._id,
+            action: 'created',
+            actor,
+            summary: `Recorded refund linked to ${original.description}`,
+            changes: [
+              { field: 'Description', before: null, after: input.description },
+              {
+                field: 'Amount',
+                before: null,
+                after: formatMoney(amountMinorUnits, original.currency),
+              },
+              { field: 'Account', before: null, after: refundAccount.name },
+              { field: 'Date', before: null, after: dateOnly(input.transactionDate) },
+              ...(input.notes ? [{ field: 'Notes', before: null, after: input.notes }] : []),
+            ],
+            createdAt: refund.createdAt,
+          },
+          session,
+        ),
+        recordTransactionAudit(
+          db,
+          {
+            ownerId,
+            transactionId: original._id,
+            action: 'refund_recorded',
+            actor,
+            summary: `Refund recorded: ${input.description}`,
+            changes: [
+              {
+                field: 'Refunded total',
+                before: formatMoney(original.refundedMinorUnits, original.currency),
+                after: formatMoney(
+                  original.refundedMinorUnits + amountMinorUnits,
+                  original.currency,
+                ),
+              },
+            ],
+            createdAt: refund.createdAt,
+          },
+          session,
+        ),
+      ]);
       document = refund;
     });
   } catch (error) {
@@ -1200,6 +1590,7 @@ export async function createRecurringSchedule(
       _id: new ObjectId(input.accountId),
       ownerId,
       archived: false,
+      ...notRecycledAccountFilter,
     }),
     categoryCollection(db).findOne({
       _id: new ObjectId(input.categoryId),
@@ -1269,6 +1660,7 @@ export async function recordRecurringPayment(
   expectedDueDate: Date,
   transactionDate: Date,
   idempotencyKey: string,
+  actor?: AuditActor,
 ): Promise<TransactionRecord> {
   if (!ObjectId.isValid(scheduleId)) throw new InputValidationError('Choose a valid schedule.');
   const db = await database();
@@ -1320,7 +1712,7 @@ export async function recordRecurringPayment(
       }
 
       const account = await accountCollection(db).findOne(
-        { _id: schedule.accountId, ownerId, archived: false },
+        { _id: schedule.accountId, ownerId, archived: false, ...notRecycledAccountFilter },
         { session },
       );
       const category = await categoryCollection(db).findOne(
@@ -1383,6 +1775,29 @@ export async function recordRecurringPayment(
         schemaVersion: 1,
       };
       await transactions.insertOne(payment, { session });
+      await recordTransactionAudit(
+        db,
+        {
+          ownerId,
+          transactionId: payment._id,
+          action: 'created',
+          actor,
+          summary: `Recorded recurring ${schedule.cadence} payment`,
+          changes: [
+            { field: 'Description', before: null, after: schedule.name },
+            {
+              field: 'Amount',
+              before: null,
+              after: formatMoney(schedule.amountMinorUnits, schedule.currency),
+            },
+            { field: 'Account', before: null, after: account.name },
+            { field: 'Category', before: null, after: category.name },
+            { field: 'Date', before: null, after: dateOnly(transactionDate) },
+          ],
+          createdAt: payment.createdAt,
+        },
+        session,
+      );
       document = payment;
     });
   } catch (error) {
@@ -1466,7 +1881,8 @@ async function populateTransactionRecords(
       categoryIds.set(document.categoryId.toHexString(), document.categoryId);
     if (document.loanId) loanIds.set(document.loanId.toHexString(), document.loanId);
   }
-  const [accounts, categories, loans] = await Promise.all([
+  const txIds = documents.map((document) => document._id);
+  const [accounts, categories, loans, receiptAgg] = await Promise.all([
     accountIds.size
       ? accountCollection(db)
           .find({ ownerId, _id: { $in: [...accountIds.values()] } })
@@ -1485,6 +1901,14 @@ async function populateTransactionRecords(
           .project({ _id: 1, name: 1 })
           .toArray()
       : [],
+    txIds.length
+      ? receiptCollection(db)
+          .aggregate<{ _id: ObjectId; count: number }>([
+            { $match: { ownerId, transactionId: { $in: txIds } } },
+            { $group: { _id: '$transactionId', count: { $sum: 1 } } },
+          ])
+          .toArray()
+      : [],
   ]);
   const accountNames = new Map(
     accounts.map((account) => [account._id.toHexString(), account.name]),
@@ -1493,7 +1917,328 @@ async function populateTransactionRecords(
     categories.map((category) => [category._id.toHexString(), category.name]),
   );
   const loanNames = new Map(loans.map((loan) => [loan._id.toHexString(), loan.name]));
+  const receiptCounts = new Map(receiptAgg.map(({ _id, count }) => [_id.toHexString(), count]));
   return documents.map((document) =>
-    transactionRecord(document, accountNames, categoryNames, loanNames),
+    transactionRecord(document, accountNames, categoryNames, loanNames, receiptCounts),
   );
+}
+
+function receiptRecord(document: TransactionReceiptDocument): TransactionReceiptRecord {
+  return {
+    id: document._id.toHexString(),
+    transactionId: document.transactionId.toHexString(),
+    fileName: document.fileName,
+    contentType: document.contentType,
+    sizeBytes: document.sizeBytes,
+    uploadedBy: document.uploadedBy,
+    createdAt: document.createdAt.toISOString(),
+  };
+}
+
+function auditRecord(document: TransactionAuditDocument): TransactionAuditEntry {
+  return {
+    id: document._id.toHexString(),
+    transactionId: document.transactionId.toHexString(),
+    action: document.action,
+    actorId: document.actorId,
+    actorName: document.actorName,
+    summary: document.summary,
+    changes: document.changes,
+    createdAt: document.createdAt.toISOString(),
+  };
+}
+
+export async function getTransactionDetail(
+  ownerId: string,
+  id: string,
+): Promise<TransactionDetailRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const db = await database();
+  const transactionId = new ObjectId(id);
+  const document = await transactionCollection(db).findOne({ _id: transactionId, ownerId });
+  if (!document) return null;
+  const [hydratedList, receipts, auditDocs, refundDocs] = await Promise.all([
+    populateTransactionRecords(db, ownerId, [document]),
+    receiptCollection(db).find({ ownerId, transactionId }).sort({ createdAt: -1 }).toArray(),
+    auditLogCollection(db)
+      .find({ ownerId, transactionId })
+      .sort({ createdAt: -1, _id: -1 })
+      .toArray(),
+    document.type === 'expense'
+      ? transactionCollection(db)
+          .find({ ownerId, refundOfTransactionId: transactionId })
+          .sort({ transactionDate: -1, _id: -1 })
+          .toArray()
+      : Promise.resolve([]),
+  ]);
+  const refunds = refundDocs.length
+    ? await populateTransactionRecords(db, ownerId, refundDocs)
+    : [];
+  return {
+    transaction: hydratedList[0],
+    receipts: receipts.map(receiptRecord),
+    auditLog: auditDocs.map(auditRecord),
+    refunds,
+    receiptStorageConfigured: isReceiptStorageConfigured(),
+  };
+}
+
+export async function updateTransaction(
+  ownerId: string,
+  id: string,
+  patch: UpdateTransactionInput,
+  actor?: AuditActor,
+): Promise<TransactionDetailRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const db = await database();
+  const transactionId = new ObjectId(id);
+  const current = await transactionCollection(db).findOne({ _id: transactionId, ownerId });
+  if (!current) return null;
+
+  const set: Document = {};
+  const changes: TransactionAuditChange[] = [];
+
+  if (patch.description !== undefined && patch.description !== current.description) {
+    set.description = patch.description;
+    changes.push({ field: 'Description', before: current.description, after: patch.description });
+  }
+  if (patch.notes !== undefined && patch.notes !== current.notes) {
+    set.notes = patch.notes;
+    changes.push({
+      field: 'Notes',
+      before: current.notes || null,
+      after: patch.notes || null,
+    });
+  }
+  if (patch.transactionDate !== undefined) {
+    const nextDate = dateOnly(patch.transactionDate);
+    const prevDate = dateOnly(current.transactionDate);
+    if (nextDate !== prevDate) {
+      rejectFutureLedgerDate(patch.transactionDate, 'Transaction date');
+      if (current.type === 'expense') {
+        const earliestRefund = await transactionCollection(db).findOne(
+          { ownerId, refundOfTransactionId: transactionId },
+          { sort: { transactionDate: 1 }, projection: { transactionDate: 1 } },
+        );
+        if (earliestRefund && patch.transactionDate > earliestRefund.transactionDate) {
+          throw new InputValidationError(
+            'Expense date cannot be moved after an existing linked refund.',
+          );
+        }
+      }
+      if (current.type === 'refund' && current.refundOfTransactionId) {
+        const original = await transactionCollection(db).findOne(
+          { _id: current.refundOfTransactionId, ownerId },
+          { projection: { transactionDate: 1 } },
+        );
+        if (original && patch.transactionDate < original.transactionDate) {
+          throw new InputValidationError(
+            'Refund date must be on or after the original expense date.',
+          );
+        }
+      }
+      set.transactionDate = patch.transactionDate;
+      changes.push({ field: 'Date', before: prevDate, after: nextDate });
+    }
+  }
+  if (patch.categoryId !== undefined) {
+    if (current.type !== 'income' && current.type !== 'expense') {
+      throw new InputValidationError('Only income and expense transactions can change category.');
+    }
+    const nextCatId = new ObjectId(patch.categoryId);
+    if (!current.categoryId || !current.categoryId.equals(nextCatId)) {
+      const [nextCategory, prevCategory] = await Promise.all([
+        categoryCollection(db).findOne({
+          _id: nextCatId,
+          ownerId,
+          type: current.type,
+          archived: false,
+        }),
+        current.categoryId
+          ? categoryCollection(db).findOne(
+              { _id: current.categoryId, ownerId },
+              { projection: { name: 1 } },
+            )
+          : Promise.resolve(null),
+      ]);
+      if (!nextCategory) {
+        throw new InputValidationError('Choose an active category matching this transaction type.');
+      }
+      set.categoryId = nextCategory._id;
+      changes.push({
+        field: 'Category',
+        before: prevCategory?.name ?? null,
+        after: nextCategory.name,
+      });
+    }
+  }
+
+  if (changes.length > 0) {
+    const now = new Date();
+    set.updatedAt = now;
+    await transactionCollection(db).updateOne({ _id: transactionId, ownerId }, { $set: set });
+    await recordTransactionAudit(db, {
+      ownerId,
+      transactionId,
+      action: 'updated',
+      actor,
+      summary: `Updated ${changes.map((c) => c.field.toLowerCase()).join(', ')}`,
+      changes,
+      createdAt: now,
+    });
+  }
+
+  return getTransactionDetail(ownerId, id);
+}
+
+export async function addTransactionReceipt(
+  ownerId: string,
+  transactionId: string,
+  upload: { fileName: string; declaredMimeType: string; bytes: Uint8Array },
+  actor?: AuditActor,
+): Promise<TransactionReceiptRecord> {
+  if (!ObjectId.isValid(transactionId)) {
+    throw new NotFoundError('Transaction not found.');
+  }
+  const db = await database();
+  const txObjectId = new ObjectId(transactionId);
+  const transaction = await transactionCollection(db).findOne(
+    { _id: txObjectId, ownerId },
+    { projection: { _id: 1 } },
+  );
+  if (!transaction) throw new NotFoundError('Transaction not found.');
+
+  const existingCount = await receiptCollection(db).countDocuments({
+    ownerId,
+    transactionId: txObjectId,
+  });
+  if (existingCount >= maximumReceiptsPerTransaction) {
+    throw new InputValidationError(
+      `A transaction can hold up to ${maximumReceiptsPerTransaction} receipts.`,
+    );
+  }
+
+  const validated = validateReceiptUpload(upload);
+  const receiptId = new ObjectId();
+  const safeOwner = createHash('sha256').update(ownerId).digest('hex').slice(0, 24);
+  const storageKey = `receipts/${safeOwner}/${transactionId}/${receiptId.toHexString()}${validated.extension}`;
+
+  await putReceiptObject(storageKey, upload.bytes, validated.contentType);
+
+  const now = new Date();
+  const doc: TransactionReceiptDocument = {
+    _id: receiptId,
+    ownerId,
+    transactionId: txObjectId,
+    storageKey,
+    fileName: validated.fileName,
+    contentType: validated.contentType,
+    sizeBytes: validated.sizeBytes,
+    uploadedBy: actor?.name?.trim() || 'Account owner',
+    createdAt: now,
+    schemaVersion: 1,
+  };
+  try {
+    await receiptCollection(db).insertOne(doc);
+  } catch (error) {
+    await deleteReceiptObject(storageKey).catch(() => undefined);
+    throw error;
+  }
+
+  await recordTransactionAudit(db, {
+    ownerId,
+    transactionId: txObjectId,
+    action: 'receipt_added',
+    actor,
+    summary: `Attached receipt ${validated.fileName}`,
+    changes: [{ field: 'Receipt', before: null, after: validated.fileName }],
+    createdAt: now,
+  });
+
+  return receiptRecord(doc);
+}
+
+export async function getTransactionReceiptForDownload(
+  ownerId: string,
+  transactionId: string,
+  receiptId: string,
+): Promise<{ receipt: TransactionReceiptRecord; body: Uint8Array } | null> {
+  if (!ObjectId.isValid(transactionId) || !ObjectId.isValid(receiptId)) return null;
+  const db = await database();
+  const doc = await receiptCollection(db).findOne({
+    _id: new ObjectId(receiptId),
+    transactionId: new ObjectId(transactionId),
+    ownerId,
+  });
+  if (!doc) return null;
+  const object = await getReceiptObject(doc.storageKey);
+  if (!object) return null;
+  return { receipt: receiptRecord(doc), body: object.body };
+}
+
+export async function deleteTransactionReceipt(
+  ownerId: string,
+  transactionId: string,
+  receiptId: string,
+  actor?: AuditActor,
+): Promise<boolean> {
+  if (!ObjectId.isValid(transactionId) || !ObjectId.isValid(receiptId)) return false;
+  const db = await database();
+  const txObjectId = new ObjectId(transactionId);
+  const receiptObjectId = new ObjectId(receiptId);
+  const doc = await receiptCollection(db).findOne({
+    _id: receiptObjectId,
+    transactionId: txObjectId,
+    ownerId,
+  });
+  if (!doc) return false;
+
+  await deleteReceiptObject(doc.storageKey);
+  const deleted = await receiptCollection(db).deleteOne({ _id: receiptObjectId, ownerId });
+  if (deleted.deletedCount !== 1) return false;
+
+  await recordTransactionAudit(db, {
+    ownerId,
+    transactionId: txObjectId,
+    action: 'receipt_removed',
+    actor,
+    summary: `Removed receipt ${doc.fileName}`,
+    changes: [{ field: 'Receipt', before: doc.fileName, after: null }],
+  });
+  return true;
+}
+
+export async function getProfileSummary(ownerId: string): Promise<ProfileSummary> {
+  const db = await database();
+  await seedDefaultCategories(db, ownerId);
+  const [
+    activeAccounts,
+    archivedAccounts,
+    recycledAccounts,
+    activeCategories,
+    totalTransactions,
+    activeRecurringSchedules,
+    activeLoans,
+    receiptCount,
+  ] = await Promise.all([
+    accountCollection(db).countDocuments({ ownerId, archived: false, ...notRecycledAccountFilter }),
+    accountCollection(db).countDocuments({ ownerId, archived: true, ...notRecycledAccountFilter }),
+    accountCollection(db).countDocuments({ ownerId, recycledAt: { $type: 'date' } }),
+    categoryCollection(db).countDocuments({ ownerId, archived: false }),
+    transactionCollection(db).countDocuments({ ownerId }),
+    db.collection('recurring_schedules').countDocuments({ ownerId, status: 'active' }),
+    loanCollection(db).countDocuments({ ownerId, status: 'active' }),
+    receiptCollection(db).countDocuments({ ownerId }),
+  ]);
+
+  return {
+    activeAccounts,
+    archivedAccounts,
+    recycledAccounts,
+    activeCategories,
+    totalTransactions,
+    activeRecurringSchedules,
+    activeLoans,
+    receiptCount,
+  };
 }

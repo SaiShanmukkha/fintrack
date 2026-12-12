@@ -2,7 +2,7 @@ import 'server-only';
 
 import { isFinanceRole, type FinanceRole } from './roles';
 
-export type FinancePrincipal = { subject: string; roles: FinanceRole[] };
+export type FinancePrincipal = { subject: string; roles: FinanceRole[]; name?: string };
 
 export class AuthenticationRequiredError extends Error {
   constructor() {
@@ -42,6 +42,7 @@ function getCiE2ePrincipal(): FinancePrincipal | undefined {
   return {
     subject: `fintrack-e2e-${runId}-${runAttempt}`,
     roles: ['fintrack-admin'],
+    name: 'E2E Admin',
   };
 }
 
@@ -68,7 +69,11 @@ export async function getFinancePrincipal(): Promise<FinancePrincipal> {
   }
   const roles = [...new Set(session.user.roles.filter(isFinanceRole))];
   if (roles.length === 0) throw new ForbiddenError();
-  return { subject: session.user.id, roles };
+  return {
+    subject: session.user.id,
+    roles,
+    ...(session.user.name ? { name: session.user.name } : {}),
+  };
 }
 
 export async function requireFinanceAdmin(): Promise<FinancePrincipal> {
