@@ -737,8 +737,9 @@ export function WeekdaySpendChart({
     );
   }
 
-  const peakDay = days.reduce((best, day) =>
-    day.amountMinorUnits > best.amountMinorUnits ? day : best,
+  const peakDay = days.reduce(
+    (best, day) => (day.amountMinorUnits > best.amountMinorUnits ? day : best),
+    days[0],
   );
   const activeDay = hoveredIdx !== null ? days[hoveredIdx] : peakDay;
 
