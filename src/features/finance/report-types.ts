@@ -1,4 +1,4 @@
-import type { AccountType, CategoryType } from './types';
+import type { AccountType, CategoryType, IncomeDeductionKind, IncomeDeductionPayer } from './types';
 
 export const reportPeriods = [
   'this-month',
@@ -63,6 +63,16 @@ export type ReportSpendingCategoryTotal = ReportCategoryTotal & {
   refundMinorUnits: number;
 };
 
+export type ReportMerchantTotal = {
+  merchantId: string;
+  merchantName: string;
+  grossExpenseMinorUnits: number;
+  refundMinorUnits: number;
+  amountMinorUnits: number;
+  transactionCount: number;
+  sharePercent: number;
+};
+
 export type ReportAccountBreakdown = {
   accountId: string;
   accountName: string;
@@ -105,6 +115,23 @@ export type ReportPeriodComparison = {
   netCashFlowDeltaPercent: number | null;
 };
 
+export type ReportDeductionTotal = {
+  label: string;
+  kind: IncomeDeductionKind;
+  payer: IncomeDeductionPayer;
+  amountMinorUnits: number;
+  count: number;
+};
+
+export type ReportIncomeBreakdown = {
+  grossIncomeMinorUnits: number;
+  employeeTaxesMinorUnits: number;
+  employeeBenefitsMinorUnits: number;
+  employeeOtherDeductionsMinorUnits: number;
+  employerContributionsMinorUnits: number;
+  deductionsByLabel: ReportDeductionTotal[];
+};
+
 export type CurrencyReport = {
   currency: string;
   currentBalanceMinorUnits: number;
@@ -121,9 +148,11 @@ export type CurrencyReport = {
   averageMonthlySpendMinorUnits: number;
   averageDailySpendMinorUnits: number;
   comparison: ReportPeriodComparison;
+  incomeBreakdown: ReportIncomeBreakdown;
   monthly: ReportMonthlyTotal[];
   series: ReportTimeBucket[];
   spendingByCategory: ReportSpendingCategoryTotal[];
+  spendingByMerchant: ReportMerchantTotal[];
   incomeByCategory: ReportCategoryTotal[];
   byAccount: ReportAccountBreakdown[];
   weekdaySpending: ReportWeekdayTotal[];

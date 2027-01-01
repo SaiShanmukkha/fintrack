@@ -3,15 +3,17 @@ import 'server-only';
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { getDatabase } from './mongodb';
 import { applyFinanceMigrations } from './migrations';
-import { listAccounts, listCategories } from './repository';
+import { listAccounts, listCategories, listMerchants } from './repository';
 import { InputValidationError } from './validation';
 import type {
   CurrencyReport,
   FinancialReport,
   ReportAccountBreakdown,
   ReportCategoryTotal,
+  ReportDeductionTotal,
   ReportFlowType,
   ReportGranularity,
+  ReportMerchantTotal,
   ReportPeriod,
   ReportPeriodComparison,
   ReportQueryOptions,
@@ -21,14 +23,30 @@ import type {
   ReportWeekdayTotal,
 } from './report-types';
 import { reportFlowTypes, reportGranularities, reportPeriods } from './report-types';
-import type { AccountRecord, CategoryRecord } from './types';
+import type {
+  AccountRecord,
+  CategoryRecord,
+  IncomeDeductionKind,
+  IncomeDeductionPayer,
+  MerchantRecord,
+} from './types';
 
 type RawReportTransaction = {
   _id: ObjectId;
   type: ReportFlowType;
   accountId: ObjectId;
   categoryId: ObjectId | null;
+  merchantId?: ObjectId | null;
+  splits?: Array<{ categoryId: ObjectId; amountMinorUnits: number }> | null;
   amountMinorUnits: number;
+  grossAmountMinorUnits?: number | null;
+  incomeDeductions?: Array<{
+    label: string;
+    normalizedLabel: string;
+    kind: IncomeDeductionKind;
+    payer: IncomeDeductionPayer;
+    amountMinorUnits: number;
+  }> | null;
   principalMinorUnits: number;
   interestMinorUnits: number;
   currency: string;
@@ -105,9 +123,24 @@ type MutableCurrencyReport = {
   previousGrossExpenseMinorUnits: number;
   previousRefundMinorUnits: number;
   previousLoanPaymentMinorUnits: number;
+  grossIncomeMinorUnits: number;
+  employeeTaxesMinorUnits: number;
+  employeeBenefitsMinorUnits: number;
+  employeeOtherDeductionsMinorUnits: number;
+  employerContributionsMinorUnits: number;
+  deductionsByLabel: Map<string, ReportDeductionTotal>;
   monthly: Map<string, MutableMonth>;
   series: Map<string, MutableBucket>;
   spendingByCategory: Map<string, MutableSpendingCategory>;
+  spendingByMerchant: Map<
+    string,
+    {
+      merchantId: string;
+      grossExpenseMinorUnits: number;
+      refundMinorUnits: number;
+      transactionCount: number;
+    }
+  >;
   incomeByCategory: Map<string, MutableIncomeCategory>;
   byAccount: Map<string, MutableAccountStats>;
   weekdaySpending: MutableWeekday[];
@@ -426,6 +459,12 @@ function createCurrencyReport(
     previousGrossExpenseMinorUnits: 0,
     previousRefundMinorUnits: 0,
     previousLoanPaymentMinorUnits: 0,
+    grossIncomeMinorUnits: 0,
+    employeeTaxesMinorUnits: 0,
+    employeeBenefitsMinorUnits: 0,
+    employeeOtherDeductionsMinorUnits: 0,
+    employerContributionsMinorUnits: 0,
+    deductionsByLabel: new Map(),
     monthly: new Map(months.map((month) => [month, emptyMonth(month)])),
     series: new Map(
       buckets.map((bucket) => [
@@ -441,6 +480,7 @@ function createCurrencyReport(
       ]),
     ),
     spendingByCategory: new Map(),
+    spendingByMerchant: new Map(),
     incomeByCategory: new Map(),
     byAccount: new Map(),
     weekdaySpending: WEEKDAY_LABELS.map((label, dayIndex) => ({
@@ -487,6 +527,7 @@ function buildTransactionMatch(
     ownerId,
     type: { $in: types },
     transactionDate: { $gte: from, $lt: endExclusive },
+    $or: [{ voidedAt: null }, { voidedAt: { $exists: false } }],
   };
   if (accountIds.length > 0) {
     match.accountId = { $in: accountIds.map((id) => new ObjectId(id)) };
@@ -532,46 +573,55 @@ export async function getFinancialReport(
     selectedCategoryIds,
   );
 
-  const [transactions, previousGroups, allAccounts, allCategories] = await Promise.all([
-    db
-      .collection<RawReportTransaction>('transactions')
-      .find(currentMatch, {
-        projection: {
-          _id: 1,
-          type: 1,
-          accountId: 1,
-          categoryId: 1,
-          amountMinorUnits: 1,
-          principalMinorUnits: 1,
-          interestMinorUnits: 1,
-          currency: 1,
-          description: 1,
-          transactionDate: 1,
-        },
-      })
-      .sort({ transactionDate: 1, _id: 1 })
-      .toArray(),
-    db
-      .collection('transactions')
-      .aggregate<PreviousPeriodGroup>([
-        { $match: previousMatch },
-        {
-          $group: {
-            _id: { currency: '$currency', type: '$type' },
-            amountMinorUnits: { $sum: '$amountMinorUnits' },
+  const [transactions, previousGroups, allAccounts, allCategories, allMerchants] =
+    await Promise.all([
+      db
+        .collection<RawReportTransaction>('transactions')
+        .find(currentMatch, {
+          projection: {
+            _id: 1,
+            type: 1,
+            accountId: 1,
+            categoryId: 1,
+            merchantId: 1,
+            splits: 1,
+            amountMinorUnits: 1,
+            grossAmountMinorUnits: 1,
+            incomeDeductions: 1,
+            principalMinorUnits: 1,
+            interestMinorUnits: 1,
+            currency: 1,
+            description: 1,
+            transactionDate: 1,
           },
-        },
-      ])
-      .toArray(),
-    listAccounts(ownerId, true),
-    listCategories(ownerId, true),
-  ]);
+        })
+        .sort({ transactionDate: 1, _id: 1 })
+        .toArray(),
+      db
+        .collection('transactions')
+        .aggregate<PreviousPeriodGroup>([
+          { $match: previousMatch },
+          {
+            $group: {
+              _id: { currency: '$currency', type: '$type' },
+              amountMinorUnits: { $sum: '$amountMinorUnits' },
+            },
+          },
+        ])
+        .toArray(),
+      listAccounts(ownerId, true),
+      listCategories(ownerId, true),
+      listMerchants(ownerId, true),
+    ]);
 
   const accountsById = new Map<string, AccountRecord>(
     allAccounts.map((account) => [account.id, account]),
   );
   const categoriesById = new Map<string, CategoryRecord>(
     allCategories.map((category) => [category.id, category]),
+  );
+  const merchantsById = new Map<string, MerchantRecord>(
+    allMerchants.map((merchant) => [merchant.id, merchant]),
   );
 
   const selectedAccountSet = new Set(selectedAccountIds);
@@ -658,6 +708,46 @@ export async function getFinancialReport(
 
     if (tx.type === 'income') {
       report.incomeMinorUnits = addSafe(report.incomeMinorUnits, tx.amountMinorUnits);
+      report.grossIncomeMinorUnits = addSafe(
+        report.grossIncomeMinorUnits,
+        tx.grossAmountMinorUnits ?? tx.amountMinorUnits,
+      );
+      if (tx.incomeDeductions?.length) {
+        for (const item of tx.incomeDeductions) {
+          if (item.payer === 'employer') {
+            report.employerContributionsMinorUnits = addSafe(
+              report.employerContributionsMinorUnits,
+              item.amountMinorUnits,
+            );
+          } else if (item.kind === 'tax') {
+            report.employeeTaxesMinorUnits = addSafe(
+              report.employeeTaxesMinorUnits,
+              item.amountMinorUnits,
+            );
+          } else if (item.kind === 'benefit') {
+            report.employeeBenefitsMinorUnits = addSafe(
+              report.employeeBenefitsMinorUnits,
+              item.amountMinorUnits,
+            );
+          } else {
+            report.employeeOtherDeductionsMinorUnits = addSafe(
+              report.employeeOtherDeductionsMinorUnits,
+              item.amountMinorUnits,
+            );
+          }
+          const key = `${item.payer}:${item.kind}:${item.normalizedLabel}`;
+          const existing = report.deductionsByLabel.get(key) ?? {
+            label: item.label,
+            kind: item.kind,
+            payer: item.payer,
+            amountMinorUnits: 0,
+            count: 0,
+          };
+          existing.amountMinorUnits = addSafe(existing.amountMinorUnits, item.amountMinorUnits);
+          existing.count += 1;
+          report.deductionsByLabel.set(key, existing);
+        }
+      }
       accountStats.incomeMinorUnits = addSafe(accountStats.incomeMinorUnits, tx.amountMinorUnits);
       if (month) month.incomeMinorUnits = addSafe(month.incomeMinorUnits, tx.amountMinorUnits);
       if (bucket) bucket.incomeMinorUnits = addSafe(bucket.incomeMinorUnits, tx.amountMinorUnits);
@@ -689,7 +779,23 @@ export async function getFinancialReport(
       weekday.transactionCount += 1;
       report.expenses.push(tx);
 
-      if (tx.categoryId) {
+      if (tx.splits?.length) {
+        for (const split of tx.splits) {
+          const categoryId = split.categoryId.toHexString();
+          const current = report.spendingByCategory.get(categoryId) ?? {
+            categoryId,
+            grossExpenseMinorUnits: 0,
+            refundMinorUnits: 0,
+            transactionCount: 0,
+          };
+          current.grossExpenseMinorUnits = addSafe(
+            current.grossExpenseMinorUnits,
+            split.amountMinorUnits,
+          );
+          current.transactionCount += 1;
+          report.spendingByCategory.set(categoryId, current);
+        }
+      } else if (tx.categoryId) {
         const categoryId = tx.categoryId.toHexString();
         const current = report.spendingByCategory.get(categoryId) ?? {
           categoryId,
@@ -703,6 +809,21 @@ export async function getFinancialReport(
         );
         current.transactionCount += 1;
         report.spendingByCategory.set(categoryId, current);
+      }
+      if (tx.merchantId) {
+        const merchantId = tx.merchantId.toHexString();
+        const current = report.spendingByMerchant.get(merchantId) ?? {
+          merchantId,
+          grossExpenseMinorUnits: 0,
+          refundMinorUnits: 0,
+          transactionCount: 0,
+        };
+        current.grossExpenseMinorUnits = addSafe(
+          current.grossExpenseMinorUnits,
+          tx.amountMinorUnits,
+        );
+        current.transactionCount += 1;
+        report.spendingByMerchant.set(merchantId, current);
       }
     } else if (tx.type === 'refund') {
       report.refundMinorUnits = addSafe(report.refundMinorUnits, tx.amountMinorUnits);
@@ -719,6 +840,17 @@ export async function getFinancialReport(
         };
         current.refundMinorUnits = addSafe(current.refundMinorUnits, tx.amountMinorUnits);
         report.spendingByCategory.set(categoryId, current);
+      }
+      if (tx.merchantId) {
+        const merchantId = tx.merchantId.toHexString();
+        const current = report.spendingByMerchant.get(merchantId) ?? {
+          merchantId,
+          grossExpenseMinorUnits: 0,
+          refundMinorUnits: 0,
+          transactionCount: 0,
+        };
+        current.refundMinorUnits = addSafe(current.refundMinorUnits, tx.amountMinorUnits);
+        report.spendingByMerchant.set(merchantId, current);
       }
     } else {
       report.loanPaymentMinorUnits = addSafe(report.loanPaymentMinorUnits, tx.amountMinorUnits);
@@ -802,6 +934,26 @@ export async function getFinancialReport(
             categoryId: item.categoryId,
             categoryName: category?.name ?? 'Unavailable category',
             color: category?.color ?? 'gray',
+            grossExpenseMinorUnits: item.grossExpenseMinorUnits,
+            refundMinorUnits: item.refundMinorUnits,
+            amountMinorUnits,
+            transactionCount: item.transactionCount,
+            sharePercent,
+          };
+        })
+        .sort((left, right) => right.amountMinorUnits - left.amountMinorUnits);
+
+      const spendingByMerchant: ReportMerchantTotal[] = [...report.spendingByMerchant.values()]
+        .map((item) => {
+          const merchant = merchantsById.get(item.merchantId);
+          const amountMinorUnits = totalSafe([item.grossExpenseMinorUnits, -item.refundMinorUnits]);
+          const sharePercent =
+            netExpenseMinorUnits > 0 && amountMinorUnits > 0
+              ? Math.round((amountMinorUnits / netExpenseMinorUnits) * 1000) / 10
+              : 0;
+          return {
+            merchantId: item.merchantId,
+            merchantName: merchant?.name ?? 'Unavailable merchant',
             grossExpenseMinorUnits: item.grossExpenseMinorUnits,
             refundMinorUnits: item.refundMinorUnits,
             amountMinorUnits,
@@ -951,9 +1103,20 @@ export async function getFinancialReport(
         averageMonthlySpendMinorUnits: Math.round(totalOutflow / monthCount),
         averageDailySpendMinorUnits: Math.round(totalOutflow / range.dayCount),
         comparison,
+        incomeBreakdown: {
+          grossIncomeMinorUnits: report.grossIncomeMinorUnits,
+          employeeTaxesMinorUnits: report.employeeTaxesMinorUnits,
+          employeeBenefitsMinorUnits: report.employeeBenefitsMinorUnits,
+          employeeOtherDeductionsMinorUnits: report.employeeOtherDeductionsMinorUnits,
+          employerContributionsMinorUnits: report.employerContributionsMinorUnits,
+          deductionsByLabel: [...report.deductionsByLabel.values()].sort(
+            (a, b) => b.amountMinorUnits - a.amountMinorUnits,
+          ),
+        },
         monthly,
         series,
         spendingByCategory,
+        spendingByMerchant,
         incomeByCategory,
         byAccount,
         weekdaySpending,
