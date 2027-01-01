@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { formatMoney } from '@/lib/format-money';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { AutosuggestInput } from '@/components/autosuggest-input';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -394,18 +395,19 @@ export function AccountManagement() {
                 for a credit card, enter the amount owed.
               </small>
             </label>
-            <label className="form-field">
+            <div className="form-field">
               <span>Balance as of date</span>
-              <input
+              <DateTimePicker
+                mode="date"
                 name="openingBalanceDate"
-                type="date"
                 defaultValue={new Date().toISOString().slice(0, 10)}
+                ariaLabel="Balance as of date"
               />
               <small className="field-hint">
                 Transactions before this date stay in history &amp; Timeline without double-counting
                 your latest balance.
               </small>
-            </label>
+            </div>
             <label className="form-field">
               <span>Month start balance (optional)</span>
               <div className="amount-input">

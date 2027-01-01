@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { MarkdownContent } from '@/components/markdown-content';
@@ -383,18 +384,19 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
                     onChange={(event) => setEditDescription(event.target.value)}
                   />
                 </label>
-                <label className="form-field">
+                <div className="form-field">
                   <span>
                     Date <b>*</b>
                   </span>
-                  <input
-                    type="date"
+                  <DateTimePicker
+                    mode="date"
                     required
-                    max={localDateString(new Date())}
+                    maxDate={localDateString(new Date())}
                     value={editDate}
-                    onChange={(event) => setEditDate(event.target.value)}
+                    onChange={setEditDate}
+                    ariaLabel="Transaction date"
                   />
-                </label>
+                </div>
                 <label className="form-field">
                   <span>Time (optional)</span>
                   <input

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useToast } from '@/components/toast-provider';
@@ -462,18 +463,19 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                     )}
                   />
                 </label>
-                <label className="form-field">
+                <div className="form-field">
                   <span>Balance as of date</span>
-                  <input
+                  <DateTimePicker
+                    mode="date"
                     name="openingBalanceDate"
-                    type="date"
                     defaultValue={account.openingBalanceDate ?? ''}
+                    ariaLabel="Balance as of date"
                   />
                   <small className="field-hint">
                     Leave blank to include all transactions in current balance, or set a date so
                     only transactions on/after it change current balance.
                   </small>
-                </label>
+                </div>
                 <div className="form-actions">
                   <span>Changes apply immediately across your ledger and reports.</span>
                   <button className="primary-button" type="submit">

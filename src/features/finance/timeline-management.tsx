@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { StatementViewerModal } from '@/components/statement-viewer-modal';
 import { TransactionQuickViewModal } from '@/components/transaction-quick-view-modal';
@@ -410,10 +411,15 @@ export function TimelineManagement() {
                 onChange={(e) => setNewMonth(e.target.value)}
               />
             </label>
-            <label className="form-field">
+            <div className="form-field">
               <span>Start date &amp; time (optional)</span>
-              <input type="datetime-local" name="anchorDateTime" />
-            </label>
+              <DateTimePicker
+                mode="datetime"
+                name="anchorDateTime"
+                placeholder="Select start date & time"
+                ariaLabel="Start date and time"
+              />
+            </div>
             <label className="form-field">
               <span>Known start balance ({currency})</span>
               <input
@@ -877,14 +883,16 @@ export function TimelineManagement() {
                             className="finance-form timeline-reconcile-form"
                             onSubmit={(e) => handleMonthFormSubmit(e, node.yearMonth)}
                           >
-                            <label className="form-field">
+                            <div className="form-field">
                               <span>Start date &amp; time (optional)</span>
-                              <input
-                                type="datetime-local"
+                              <DateTimePicker
+                                mode="datetime"
                                 name="anchorDateTime"
                                 defaultValue={node.anchorDateTime ?? ''}
+                                placeholder="Select start date & time"
+                                ariaLabel="Start date and time"
                               />
-                            </label>
+                            </div>
                             <label className="form-field">
                               <span>Known start balance ({currency})</span>
                               <input

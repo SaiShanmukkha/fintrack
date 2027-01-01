@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { AutosuggestInput } from '@/components/autosuggest-input';
 import { MarkdownNotesEditor } from '@/components/markdown-notes-editor';
@@ -1244,20 +1245,20 @@ export function TransactionManagement() {
                   />
                 </div>
               </label>
-              <label className="form-field">
+              <div className="form-field">
                 <span>
                   Date <b>*</b>
                 </span>
-                <input
-                  type="date"
+                <DateTimePicker
+                  mode="date"
                   name="transactionDate"
                   required
-                  max={localDateString(new Date())}
-                  min={isRefunding ? refundTarget.transactionDate : undefined}
+                  maxDate={localDateString(new Date())}
                   value={transactionDate}
-                  onChange={(event) => setTransactionDate(event.target.value)}
+                  onChange={setTransactionDate}
+                  ariaLabel="Transaction date"
                 />
-              </label>
+              </div>
               <label className="form-field">
                 <span>Time (optional)</span>
                 <input
