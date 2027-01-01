@@ -285,7 +285,7 @@ export function buildAccountTimeline(
     .reverse()
     .map((n) => ({ yearMonth: n.yearMonth, alignmentState: n.alignmentState }));
   const earliestNode = nodes[nodes.length - 1];
-  const limit = Math.min(24, Math.max(1, Math.floor(options.limit ?? 6)));
+  const limit = Math.min(120, Math.max(1, Math.floor(options.limit ?? 6)));
   const filtered = options.beforeMonth
     ? nodes.filter((n) => n.yearMonth < options.beforeMonth!)
     : nodes;

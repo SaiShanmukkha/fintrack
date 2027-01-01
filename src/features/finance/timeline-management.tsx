@@ -120,14 +120,14 @@ export function TimelineManagement() {
   const [error, setError] = useState('');
 
   const loadTimeline = useCallback(
-    async (accountId?: string) => {
+    async (accountId?: string, limit = 6) => {
       if (hasLoaded) {
         setIsRefreshing(true);
       } else {
         setIsLoading(true);
       }
       try {
-        const params = new URLSearchParams({ limit: '6' });
+        const params = new URLSearchParams({ limit: String(Math.min(120, Math.max(6, limit))) });
         if (accountId) params.set('accountId', accountId);
         const response = await fetch(`/api/timeline?${params.toString()}`, { cache: 'no-store' });
         const body = await response.json();
@@ -191,6 +191,10 @@ export function TimelineManagement() {
           expectedClosing: payload.expectedClosing.trim() || null,
           anchorDateTime: payload.anchorDateTime.trim() || null,
           notes: payload.notes.trim(),
+          limit: Math.min(
+            120,
+            Math.max(6, (timeline?.months.length ?? 6) + (showAddMonth ? 1 : 0)),
+          ),
         }),
       });
       const body = await response.json();
@@ -358,7 +362,7 @@ export function TimelineManagement() {
         title: 'Statement uploaded',
         description: `${body.statement.fileName} attached to ${yearMonth}.`,
       });
-      await loadTimeline(timeline.account.id);
+      await loadTimeline(timeline.account.id, timeline.months.length);
     } catch (uploadError) {
       const message =
         uploadError instanceof Error ? uploadError.message : 'Could not upload statement.';
@@ -384,7 +388,7 @@ export function TimelineManagement() {
       title: 'Statement removed',
       description: `${statement.fileName} was removed.`,
     });
-    await loadTimeline(timeline.account.id);
+    await loadTimeline(timeline.account.id, timeline.months.length);
   }
 
   function statementKindBadge(contentType: string): string {

@@ -27,8 +27,8 @@ export async function GET(request: Request) {
     let limit = 6;
     if (limitParam !== null) {
       const parsed = Number(limitParam);
-      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 24) {
-        throw new InputValidationError('Choose a valid timeline page size between 1 and 24.');
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 120) {
+        throw new InputValidationError('Choose a valid timeline page size between 1 and 120.');
       }
       limit = parsed;
     }
@@ -68,9 +68,12 @@ export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     const principal = await requireFinanceAdmin();
-    const input = parseMonthReconciliationInput(await readObjectJson(request));
+    const rawBody = (await readObjectJson(request)) as Record<string, unknown>;
+    const input = parseMonthReconciliationInput(rawBody);
+    const rawLimit = typeof rawBody.limit === 'number' ? rawBody.limit : 6;
+    const limit = Number.isInteger(rawLimit) ? Math.min(120, Math.max(6, rawLimit)) : 6;
     const reconciliation = await upsertAccountMonthReconciliation(principal.subject, input);
-    const timeline = await getAccountTimeline(principal.subject, input.accountId);
+    const timeline = await getAccountTimeline(principal.subject, input.accountId, { limit });
     return jsonResponse({ reconciliation, timeline });
   } catch (error) {
     return errorResponse(error, 'timeline.reconcile');
