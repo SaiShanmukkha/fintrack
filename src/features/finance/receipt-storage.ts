@@ -5,6 +5,8 @@ import { InputValidationError } from './validation';
 
 export const maximumReceiptSizeBytes = 5 * 1024 * 1024;
 export const maximumReceiptsPerTransaction = 10;
+export const maximumStatementSizeBytes = 10 * 1024 * 1024;
+export const maximumStatementsPerMonth = 10;
 
 export const allowedReceiptMimeTypes = [
   'image/jpeg',
@@ -13,13 +15,25 @@ export const allowedReceiptMimeTypes = [
   'application/pdf',
 ] as const;
 
-export type AllowedReceiptMimeType = (typeof allowedReceiptMimeTypes)[number];
+export const allowedStatementMimeTypes = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'text/csv',
+  'text/plain',
+] as const;
 
-const mimeExtensions: Record<AllowedReceiptMimeType, string> = {
+export type AllowedReceiptMimeType = (typeof allowedReceiptMimeTypes)[number];
+export type AllowedStatementMimeType = (typeof allowedStatementMimeTypes)[number];
+
+const mimeExtensions: Record<AllowedStatementMimeType, string> = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
   'application/pdf': '.pdf',
+  'text/csv': '.csv',
+  'text/plain': '.txt',
 };
 
 export class ReceiptStorageNotConfiguredError extends Error {
@@ -103,7 +117,10 @@ export function isReceiptStorageConfigured(): boolean {
   return getReceiptStorageConfig() !== null;
 }
 
-export function sanitizeReceiptFileName(rawName: string, mimeType: AllowedReceiptMimeType): string {
+export function sanitizeReceiptFileName(
+  rawName: string,
+  mimeType: AllowedStatementMimeType,
+): string {
   const base = rawName
     .split(/[/\\]/)
     .pop()
@@ -193,6 +210,78 @@ export function validateReceiptUpload(input: {
     sizeBytes: input.bytes.byteLength,
     extension: mimeExtensions[detected],
   };
+}
+
+function isSafeUtf8Text(bytes: Uint8Array): boolean {
+  for (let i = 0; i < Math.min(bytes.byteLength, 8192); i += 1) {
+    if (bytes[i] === 0x00) return false;
+  }
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function validateStatementUpload(input: {
+  fileName: string;
+  declaredMimeType: string;
+  bytes: Uint8Array;
+}): {
+  fileName: string;
+  contentType: AllowedStatementMimeType;
+  sizeBytes: number;
+  extension: string;
+} {
+  if (input.bytes.byteLength === 0) {
+    throw new InputValidationError('Statement file cannot be empty.');
+  }
+  if (input.bytes.byteLength > maximumStatementSizeBytes) {
+    throw new InputValidationError('Statement files must be 10 MB or smaller.');
+  }
+
+  const binaryDetected = detectReceiptMimeType(input.bytes);
+  if (binaryDetected) {
+    if (
+      input.declaredMimeType &&
+      input.declaredMimeType !== 'application/octet-stream' &&
+      input.declaredMimeType !== binaryDetected
+    ) {
+      throw new InputValidationError(
+        'Statement file content does not match its declared file type.',
+      );
+    }
+    return {
+      fileName: sanitizeReceiptFileName(input.fileName, binaryDetected),
+      contentType: binaryDetected,
+      sizeBytes: input.bytes.byteLength,
+      extension: mimeExtensions[binaryDetected],
+    };
+  }
+
+  const lowerName = input.fileName.trim().toLowerCase();
+  const declared = input.declaredMimeType.trim().toLowerCase();
+  const looksCsv =
+    lowerName.endsWith('.csv') ||
+    declared === 'text/csv' ||
+    declared === 'application/csv' ||
+    declared === 'application/vnd.ms-excel';
+  const looksTxt = lowerName.endsWith('.txt') || declared === 'text/plain';
+
+  if ((looksCsv || looksTxt) && isSafeUtf8Text(input.bytes)) {
+    const contentType: AllowedStatementMimeType = looksCsv ? 'text/csv' : 'text/plain';
+    return {
+      fileName: sanitizeReceiptFileName(input.fileName, contentType),
+      contentType,
+      sizeBytes: input.bytes.byteLength,
+      extension: mimeExtensions[contentType],
+    };
+  }
+
+  throw new InputValidationError(
+    'Upload a valid PDF, JPEG, PNG, WebP image, CSV, or plain-text statement.',
+  );
 }
 
 function sha256Hex(value: Uint8Array | string): string {
@@ -329,7 +418,7 @@ async function ensureBucketExists(config: S3StorageConfig): Promise<void> {
 export async function putReceiptObject(
   storageKey: string,
   bytes: Uint8Array,
-  contentType: AllowedReceiptMimeType,
+  contentType: AllowedStatementMimeType,
 ): Promise<void> {
   const config = requireConfig();
   const attemptPut = async () => {

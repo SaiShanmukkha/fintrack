@@ -10,14 +10,17 @@ import {
   getReceiptObject,
   isReceiptStorageConfigured,
   maximumReceiptsPerTransaction,
+  maximumStatementsPerMonth,
   putReceiptObject,
   validateReceiptUpload,
+  validateStatementUpload,
 } from './receipt-storage';
 import {
   defaultCategories,
   defaultDeductionSuggestions,
   type AccountDetailSummary,
   type AccountMonthReconciliationRecord,
+  type AccountMonthStatementRecord,
   type AccountRecord,
   type AccountTimelineReport,
   type BudgetRecord,
@@ -3940,7 +3943,7 @@ export async function getAccountTimeline(
   });
   if (!accountDoc) return null;
 
-  const [hydratedList, monthlyAgg, reconDocs, flaggedDocs] = await Promise.all([
+  const [hydratedList, monthlyAgg, reconDocs, flaggedDocs, statementDocs] = await Promise.all([
     hydrateAccountRecords(db, ownerId, [accountDoc]),
     transactionCollection(db)
       .aggregate<{
@@ -4037,7 +4040,41 @@ export async function getAccountTimeline(
       .sort({ transactionDate: -1 })
       .limit(120)
       .toArray(),
+    db
+      .collection<{
+        _id: ObjectId;
+        ownerId: string;
+        accountId: ObjectId;
+        yearMonth: string;
+        storageKey: string;
+        fileName: string;
+        contentType: string;
+        sizeBytes: number;
+        uploadedBy: string;
+        createdAt: Date;
+        schemaVersion: 1;
+      }>('account_month_statements')
+      .find({ ownerId, accountId: accObjectId })
+      .sort({ createdAt: -1 })
+      .toArray(),
   ]);
+
+  const statementsByMonth = new Map<string, AccountMonthStatementRecord[]>();
+  for (const s of statementDocs) {
+    const list = statementsByMonth.get(s.yearMonth) ?? [];
+    list.push({
+      id: s._id.toHexString(),
+      accountId: s.accountId.toHexString(),
+      yearMonth: s.yearMonth,
+      fileName: s.fileName,
+      contentType: s.contentType,
+      sizeBytes: s.sizeBytes,
+      uploadedBy: s.uploadedBy,
+      createdAt: s.createdAt.toISOString(),
+      schemaVersion: 1,
+    });
+    statementsByMonth.set(s.yearMonth, list);
+  }
 
   const flaggedByMonth = new Map<
     string,
@@ -4091,8 +4128,143 @@ export async function getAccountTimeline(
       markedDoneAt: doc.markedDoneAt ? doc.markedDoneAt.toISOString() : null,
     })),
     todayYearMonth,
-    options,
+    { ...options, statementsByMonth },
   );
+}
+
+type AccountMonthStatementDocument = {
+  _id: ObjectId;
+  ownerId: string;
+  accountId: ObjectId;
+  yearMonth: string;
+  storageKey: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  createdAt: Date;
+  schemaVersion: 1;
+};
+
+function statementCollection(db: Db): Collection<AccountMonthStatementDocument> {
+  return db.collection<AccountMonthStatementDocument>('account_month_statements');
+}
+
+export async function addAccountMonthStatement(
+  ownerId: string,
+  accountId: string,
+  yearMonth: string,
+  upload: { fileName: string; declaredMimeType: string; bytes: Uint8Array },
+  actor?: AuditActor,
+): Promise<AccountMonthStatementRecord> {
+  if (!ObjectId.isValid(accountId)) {
+    throw new InputValidationError('Choose a valid account.');
+  }
+  if (!/^\d{4}-\d{2}$/.test(yearMonth)) {
+    throw new InputValidationError('Choose a valid month (YYYY-MM).');
+  }
+  const db = await database();
+  const accObjectId = new ObjectId(accountId);
+  const account = await accountCollection(db).findOne(
+    { _id: accObjectId, ownerId, ...notRecycledAccountFilter },
+    { projection: { _id: 1 } },
+  );
+  if (!account) throw new NotFoundError('Account not found.');
+
+  const existingCount = await statementCollection(db).countDocuments({
+    ownerId,
+    accountId: accObjectId,
+    yearMonth,
+  });
+  if (existingCount >= maximumStatementsPerMonth) {
+    throw new InputValidationError(
+      `Each month can hold up to ${maximumStatementsPerMonth} statements.`,
+    );
+  }
+
+  const validated = validateStatementUpload(upload);
+  const statementId = new ObjectId();
+  const safeOwner = createHash('sha256').update(ownerId).digest('hex').slice(0, 24);
+  const storageKey = `statements/${safeOwner}/${accountId}/${yearMonth}/${statementId.toHexString()}${validated.extension}`;
+
+  await putReceiptObject(storageKey, upload.bytes, validated.contentType);
+
+  const now = new Date();
+  const doc: AccountMonthStatementDocument = {
+    _id: statementId,
+    ownerId,
+    accountId: accObjectId,
+    yearMonth,
+    storageKey,
+    fileName: validated.fileName,
+    contentType: validated.contentType,
+    sizeBytes: validated.sizeBytes,
+    uploadedBy: actor?.name?.trim() || 'Account owner',
+    createdAt: now,
+    schemaVersion: 1,
+  };
+  try {
+    await statementCollection(db).insertOne(doc);
+  } catch (error) {
+    await deleteReceiptObject(storageKey).catch(() => undefined);
+    throw error;
+  }
+
+  return {
+    id: doc._id.toHexString(),
+    accountId: doc.accountId.toHexString(),
+    yearMonth: doc.yearMonth,
+    fileName: doc.fileName,
+    contentType: doc.contentType,
+    sizeBytes: doc.sizeBytes,
+    uploadedBy: doc.uploadedBy,
+    createdAt: doc.createdAt.toISOString(),
+    schemaVersion: 1,
+  };
+}
+
+export async function getAccountMonthStatementForDownload(
+  ownerId: string,
+  statementId: string,
+): Promise<{ statement: AccountMonthStatementRecord; body: Uint8Array } | null> {
+  if (!ObjectId.isValid(statementId)) return null;
+  const db = await database();
+  const doc = await statementCollection(db).findOne({
+    _id: new ObjectId(statementId),
+    ownerId,
+  });
+  if (!doc) return null;
+  const obj = await getReceiptObject(doc.storageKey);
+  if (!obj) return null;
+  return {
+    statement: {
+      id: doc._id.toHexString(),
+      accountId: doc.accountId.toHexString(),
+      yearMonth: doc.yearMonth,
+      fileName: doc.fileName,
+      contentType: doc.contentType,
+      sizeBytes: doc.sizeBytes,
+      uploadedBy: doc.uploadedBy,
+      createdAt: doc.createdAt.toISOString(),
+      schemaVersion: 1,
+    },
+    body: obj.body,
+  };
+}
+
+export async function deleteAccountMonthStatement(
+  ownerId: string,
+  statementId: string,
+): Promise<boolean> {
+  if (!ObjectId.isValid(statementId)) return false;
+  const db = await database();
+  const doc = await statementCollection(db).findOneAndDelete({
+    _id: new ObjectId(statementId),
+    ownerId,
+  });
+  if (!doc) return false;
+  await deleteReceiptObject(doc.storageKey).catch(() => undefined);
+  return true;
 }
 
 export async function upsertAccountMonthReconciliation(

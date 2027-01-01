@@ -1,4 +1,5 @@
 import type {
+  AccountMonthStatementRecord,
   AccountRecord,
   AccountTimelineReport,
   TimelineAlignmentState,
@@ -76,15 +77,22 @@ export function buildAccountTimeline(
   activities: MonthLedgerActivity[],
   reconciliations: MonthReconciliationInput[],
   todayYearMonth: string,
-  options: { limit?: number; beforeMonth?: string } = {},
+  options: {
+    limit?: number;
+    beforeMonth?: string;
+    statementsByMonth?: Map<string, AccountMonthStatementRecord[]>;
+  } = {},
 ): AccountTimelineReport {
   const activityByMonth = new Map(activities.map((a) => [a.yearMonth, a]));
   const reconByMonth = new Map(reconciliations.map((r) => [r.yearMonth, r]));
+  const statementsByMonth =
+    options.statementsByMonth ?? new Map<string, AccountMonthStatementRecord[]>();
 
   const openingYm = account.openingBalanceDate?.slice(0, 7);
   const allKeys = [
     ...activityByMonth.keys(),
     ...reconByMonth.keys(),
+    ...statementsByMonth.keys(),
     ...(openingYm ? [openingYm] : []),
     todayYearMonth,
   ].sort();
@@ -263,6 +271,7 @@ export function buildAccountTimeline(
       closingGapMinorUnits,
       matchesNextMonth,
       flaggedItems: m.flaggedItems,
+      statements: statementsByMonth.get(m.yearMonth) ?? [],
       anchorDateTime: m.anchorDateTime,
       notes: m.notes,
       markedDoneAt: m.markedDoneAt,

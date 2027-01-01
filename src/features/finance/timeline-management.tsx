@@ -4,10 +4,12 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { useCanManageFinance } from '@/components/auth-controls';
+import { StatementViewerModal } from '@/components/statement-viewer-modal';
 import { TransactionQuickViewModal } from '@/components/transaction-quick-view-modal';
 import { useToast } from '@/components/toast-provider';
 import { formatMoney } from '@/lib/format-money';
 import type {
+  AccountMonthStatementRecord,
   AccountRecord,
   AccountTimelineReport,
   AccountType,
@@ -89,6 +91,9 @@ export function TimelineManagement() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
   const [quickViewTxId, setQuickViewTxId] = useState<string | null>(null);
+  const [activeStatement, setActiveStatement] = useState<AccountMonthStatementRecord | null>(null);
+  const [statementStorageConfigured, setStatementStorageConfigured] = useState(false);
+  const [uploadingMonth, setUploadingMonth] = useState<string | null>(null);
   const [showAddMonth, setShowAddMonth] = useState(false);
   const [newMonth, setNewMonth] = useState(() => {
     const now = new Date();
@@ -115,6 +120,7 @@ export function TimelineManagement() {
         const loadedTimeline = (body.timeline ?? null) as AccountTimelineReport | null;
         setAccounts(loadedAccounts);
         setTimeline(loadedTimeline);
+        setStatementStorageConfigured(Boolean(body.statementStorageConfigured));
         if (loadedTimeline) {
           setSelectedAccountId(loadedTimeline.account.id);
         }
@@ -252,6 +258,61 @@ export function TimelineManagement() {
     }
     setShowAddMonth(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function uploadStatement(yearMonth: string, file: File) {
+    if (!timeline) return;
+    setUploadingMonth(yearMonth);
+    setError('');
+    try {
+      const formData = new FormData();
+      formData.set('accountId', timeline.account.id);
+      formData.set('yearMonth', yearMonth);
+      formData.set('file', file);
+      const response = await fetch('/api/timeline/statements', {
+        method: 'POST',
+        body: formData,
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? 'Could not upload statement.');
+      toast.success({
+        title: 'Statement uploaded',
+        description: `${body.statement.fileName} attached to ${yearMonth}.`,
+      });
+      await loadTimeline(timeline.account.id);
+    } catch (uploadError) {
+      const message =
+        uploadError instanceof Error ? uploadError.message : 'Could not upload statement.';
+      setError(message);
+      toast.error({ title: 'Upload failed', description: message });
+    } finally {
+      setUploadingMonth(null);
+    }
+  }
+
+  async function deleteStatement(statement: AccountMonthStatementRecord) {
+    if (!timeline) return;
+    const response = await fetch(`/api/timeline/statements/${statement.id}`, {
+      method: 'DELETE',
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      const message = body.error ?? 'Could not remove statement.';
+      toast.error({ title: 'Remove failed', description: message });
+      throw new Error(message);
+    }
+    toast.success({
+      title: 'Statement removed',
+      description: `${statement.fileName} was removed.`,
+    });
+    await loadTimeline(timeline.account.id);
+  }
+
+  function statementKindBadge(contentType: string): string {
+    if (contentType === 'application/pdf') return 'PDF';
+    if (contentType === 'text/csv') return 'CSV';
+    if (contentType === 'text/plain') return 'TXT';
+    return 'IMG';
   }
 
   const currency = timeline?.account.currency ?? 'USD';
@@ -629,6 +690,55 @@ export function TimelineManagement() {
                       </div>
                     </div>
 
+                    {/* Monthly Statements (Optional PDF, Image, CSV, TXT) */}
+                    {(node.statements.length > 0 || (canManage && statementStorageConfigured)) && (
+                      <div className="timeline-statements-section">
+                        <div className="timeline-statements-head">
+                          <span className="timeline-flagged-label">
+                            Statements ({node.statements.length})
+                          </span>
+                          {canManage && statementStorageConfigured && (
+                            <label className="filter-button timeline-statement-upload">
+                              <DashboardIcon name="plus" size={13} />
+                              <span>
+                                {uploadingMonth === node.yearMonth
+                                  ? 'Uploading…'
+                                  : 'Attach statement'}
+                              </span>
+                              <input
+                                type="file"
+                                accept=".pdf,.csv,.txt,image/jpeg,image/png,image/webp,application/pdf,text/csv,text/plain"
+                                disabled={uploadingMonth === node.yearMonth}
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  event.target.value = '';
+                                  if (file) void uploadStatement(node.yearMonth, file);
+                                }}
+                              />
+                            </label>
+                          )}
+                        </div>
+                        {node.statements.length > 0 && (
+                          <div className="timeline-flagged-list">
+                            {node.statements.map((stmt) => (
+                              <button
+                                key={stmt.id}
+                                type="button"
+                                className="timeline-flagged-chip timeline-statement-chip"
+                                onClick={() => setActiveStatement(stmt)}
+                                title={`Preview ${stmt.fileName}`}
+                              >
+                                <span className="status-pill">
+                                  {statementKindBadge(stmt.contentType)}
+                                </span>
+                                <span className="timeline-flagged-desc">{stmt.fileName}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Flagged / Marked Transactions in this Month */}
                     {node.flaggedItems.length > 0 && (
                       <div className="timeline-flagged-section">
@@ -905,6 +1015,13 @@ export function TimelineManagement() {
       <TransactionQuickViewModal
         transactionId={quickViewTxId}
         onClose={() => setQuickViewTxId(null)}
+      />
+
+      <StatementViewerModal
+        statement={activeStatement}
+        canManage={canManage}
+        onClose={() => setActiveStatement(null)}
+        onDelete={deleteStatement}
       />
     </div>
   );

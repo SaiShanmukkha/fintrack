@@ -10117,3 +10117,157 @@ a.profile-stat-card:hover {
   font-size: 12px;
   line-height: 1.45;
 }
+
+.timeline-statements-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeline-statements-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.timeline-statement-upload {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.timeline-statement-upload input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.statement-modal {
+  max-width: min(1040px, 94vw);
+}
+
+.statement-modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 60vh;
+}
+
+.statement-image-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+
+.statement-image-stage.is-zoomed {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.statement-image-full {
+  max-width: none;
+  height: auto;
+}
+
+.csv-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-height: 55vh;
+}
+
+.csv-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.csv-viewer-search {
+  flex: 1 1 240px;
+  max-width: 380px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+.csv-viewer-count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.csv-viewer-table-wrap {
+  flex: 1 1 auto;
+  max-height: 62vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.csv-viewer-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.csv-viewer-table th,
+.csv-viewer-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.csv-viewer-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.csv-viewer-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+
+.text-viewer {
+  width: 100%;
+  max-height: 68vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  padding: 14px;
+}
+
+.text-viewer-pre {
+  margin: 0;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--foreground);
+}

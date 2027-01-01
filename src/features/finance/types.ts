@@ -197,6 +197,18 @@ export type UpsertMonthReconciliationInput = {
   notes?: string;
 };
 
+export type AccountMonthStatementRecord = {
+  id: string;
+  accountId: string;
+  yearMonth: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  createdAt: string;
+  schemaVersion: 1;
+};
+
 export type TimelineFlaggedItem = {
   id: string;
   description: string;
@@ -226,6 +238,7 @@ export type TimelineMonthNode = {
   closingGapMinorUnits: number | null;
   matchesNextMonth: boolean;
   flaggedItems: TimelineFlaggedItem[];
+  statements: AccountMonthStatementRecord[];
   anchorDateTime: string | null;
   notes: string;
   markedDoneAt: string | null;

@@ -1541,6 +1541,56 @@ async function applyMigrations(db: Db): Promise<void> {
       },
     });
   });
+
+  await applyMigration(db, '0017-account-month-statements', 17, async () => {
+    await ensureCollection(db, {
+      name: 'account_month_statements',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'accountId',
+            'yearMonth',
+            'storageKey',
+            'fileName',
+            'contentType',
+            'sizeBytes',
+            'uploadedBy',
+            'createdAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            accountId: { bsonType: 'objectId' },
+            yearMonth: { bsonType: 'string', pattern: '^\\d{4}-\\d{2}$' },
+            storageKey: { bsonType: 'string', minLength: 1, maxLength: 500 },
+            fileName: { bsonType: 'string', minLength: 1, maxLength: 160 },
+            contentType: {
+              enum: [
+                'application/pdf',
+                'image/jpeg',
+                'image/png',
+                'image/webp',
+                'text/csv',
+                'text/plain',
+              ],
+            },
+            sizeBytes: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 10485760 },
+            uploadedBy: { bsonType: 'string', minLength: 1, maxLength: 120 },
+            createdAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+    await db
+      .collection('account_month_statements')
+      .createIndex(
+        { ownerId: 1, accountId: 1, yearMonth: 1, createdAt: -1 },
+        { name: 'statements_owner_account_month_created' },
+      );
+  });
 }
 
 const appliedMigrations = new Map<string, Promise<void>>();

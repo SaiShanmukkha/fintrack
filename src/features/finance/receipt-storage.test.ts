@@ -6,6 +6,7 @@ import {
   sanitizeReceiptFileName,
   signS3Request,
   validateReceiptUpload,
+  validateStatementUpload,
 } from './receipt-storage';
 import { InputValidationError } from './validation';
 
@@ -199,5 +200,41 @@ describe('receipt storage helpers', () => {
       secretAccessKey: 's3-secret',
       forcePathStyle: false,
     });
+  });
+
+  it('validates PDF, image, CSV, and text monthly statements and rejects disguised binaries', () => {
+    const csvBytes = new TextEncoder().encode(
+      'date,description,amount\n2026-12-01,Rent,-1800.00\n',
+    );
+    expect(
+      validateStatementUpload({
+        fileName: 'Dec-2026-statement.csv',
+        declaredMimeType: 'text/csv',
+        bytes: csvBytes,
+      }),
+    ).toEqual({
+      fileName: 'Dec-2026-statement.csv',
+      contentType: 'text/csv',
+      sizeBytes: csvBytes.byteLength,
+      extension: '.csv',
+    });
+
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+    expect(
+      validateStatementUpload({
+        fileName: 'chase-dec.pdf',
+        declaredMimeType: 'application/pdf',
+        bytes: pdfBytes,
+      }).contentType,
+    ).toBe('application/pdf');
+
+    const binaryFakeCsv = new Uint8Array([0x4d, 0x5a, 0x00, 0x01, 0x02]);
+    expect(() =>
+      validateStatementUpload({
+        fileName: 'evil.csv',
+        declaredMimeType: 'text/csv',
+        bytes: binaryFakeCsv,
+      }),
+    ).toThrow(InputValidationError);
   });
 });

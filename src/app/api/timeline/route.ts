@@ -11,6 +11,7 @@ import {
   listAccounts,
   upsertAccountMonthReconciliation,
 } from '@/features/finance/repository';
+import { isReceiptStorageConfigured } from '@/features/finance/receipt-storage';
 import { InputValidationError, parseMonthReconciliationInput } from '@/features/finance/validation';
 
 export async function GET(request: Request) {
@@ -39,7 +40,11 @@ export async function GET(request: Request) {
     const accounts = await listAccounts(principal.subject, true);
     const targetAccountId = requestedAccountId || accounts[0]?.id;
     if (!targetAccountId) {
-      return jsonResponse({ accounts, timeline: null });
+      return jsonResponse({
+        accounts,
+        timeline: null,
+        statementStorageConfigured: isReceiptStorageConfigured(),
+      });
     }
     const timeline = await getAccountTimeline(principal.subject, targetAccountId, {
       limit,
@@ -48,7 +53,11 @@ export async function GET(request: Request) {
     if (!timeline) {
       return jsonResponse({ error: 'Account not found.' }, 404);
     }
-    return jsonResponse({ accounts, timeline });
+    return jsonResponse({
+      accounts,
+      timeline,
+      statementStorageConfigured: isReceiptStorageConfigured(),
+    });
   } catch (error) {
     return errorResponse(error, 'timeline.get');
   }
