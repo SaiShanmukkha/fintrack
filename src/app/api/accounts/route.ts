@@ -33,13 +33,38 @@ export async function POST(request: Request) {
     const principal = await requireFinanceAdmin();
     const body = (await readObjectJson(request)) as Record<string, unknown>;
     const currency = typeof body.currency === 'string' ? body.currency.toUpperCase() : 'USD';
-    const expectedClosingMinorUnits =
+    const hasLatest = typeof body.latestBalance === 'string' && body.latestBalance.trim() !== '';
+    const hasMonthStart =
+      typeof body.monthStartBalance === 'string' && body.monthStartBalance.trim() !== '';
+
+    let openingBalanceRaw = body.openingBalance;
+    let openingBalanceDate = body.openingBalanceDate;
+    let expectedClosingMinorUnits: number | null =
       typeof body.expectedClosingBalance === 'string' && body.expectedClosingBalance.trim()
         ? parseMoneyInput(body.expectedClosingBalance, currency)
         : null;
+
+    if (hasLatest) {
+      if (hasMonthStart) {
+        openingBalanceRaw = body.monthStartBalance;
+        expectedClosingMinorUnits = parseMoneyInput(body.latestBalance, currency);
+        if (
+          typeof openingBalanceDate === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(openingBalanceDate.trim())
+        ) {
+          openingBalanceDate = `${openingBalanceDate.trim().slice(0, 7)}-01`;
+        } else {
+          openingBalanceDate = `${new Date().toISOString().slice(0, 7)}-01`;
+        }
+      } else {
+        openingBalanceRaw = body.latestBalance;
+      }
+    }
+
     const input = parseAccountInput({
       ...body,
-      openingBalanceMinorUnits: parseMoneyInput(body.openingBalance, currency),
+      openingBalanceDate,
+      openingBalanceMinorUnits: parseMoneyInput(openingBalanceRaw, currency),
       expectedClosingMinorUnits,
     });
     const account = await createAccount(principal.subject, input);

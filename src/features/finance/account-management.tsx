@@ -377,12 +377,12 @@ export function AccountManagement() {
             </label>
             <label className="form-field balance-field">
               <span>
-                Starting balance <b>*</b>
+                Latest balance <b>*</b>
               </span>
               <div className="amount-input">
                 <span>{currency}</span>
                 <input
-                  name="openingBalance"
+                  name="latestBalance"
                   inputMode="decimal"
                   pattern="-?[0-9]+(\.[0-9]{1,4})?"
                   required
@@ -390,7 +390,8 @@ export function AccountManagement() {
                 />
               </div>
               <small>
-                Use a negative balance for an overdraft. For a credit card, enter the amount owed.
+                Your current or statement-ending balance. Use a negative balance for an overdraft;
+                for a credit card, enter the amount owed.
               </small>
             </label>
             <label className="form-field">
@@ -401,25 +402,24 @@ export function AccountManagement() {
                 defaultValue={new Date().toISOString().slice(0, 10)}
               />
               <small className="field-hint">
-                Transactions on or after this date update your current balance. Earlier backfilled
-                transactions stay in your history &amp; Timeline without double-counting this
-                starting balance.
+                Transactions before this date stay in history &amp; Timeline without double-counting
+                your latest balance.
               </small>
             </label>
             <label className="form-field">
-              <span>Latest / expected ending balance (optional)</span>
+              <span>Month start balance (optional)</span>
               <div className="amount-input">
                 <span>{currency}</span>
                 <input
-                  name="expectedClosingBalance"
+                  name="monthStartBalance"
                   inputMode="decimal"
                   pattern="-?[0-9]+(\.[0-9]{1,4})?"
-                  placeholder="Optional target for Timeline"
+                  placeholder="Optional (1st of month)"
                 />
               </div>
               <small className="field-hint">
-                If entered, FinTrack creates an initial Timeline checkpoint for that month so you
-                can watch the gap shrink to 0 as you add transactions.
+                If entered, FinTrack anchors the month start here and tracks the gap to your latest
+                balance in Timeline as you add transactions.
               </small>
             </label>
             <div className="form-actions">
