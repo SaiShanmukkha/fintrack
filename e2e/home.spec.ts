@@ -503,23 +503,11 @@ test('accounts use recycle bin rules and show related transactions on the accoun
   await page.goto('/accounts');
   await waitForAccountsToLoad(page);
   const activeCard = page.locator('.account-card').filter({ hasText: activeAccountName });
-  await activeCard
-    .getByRole('button', { name: `Move ${activeAccountName} to recycle bin` })
-    .click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to recycle bin' }).click();
-  await page.getByRole('tab', { name: /recycle bin/i }).click();
-  const recycledActiveCard = page.locator('.account-card').filter({ hasText: activeAccountName });
-  await expect(recycledActiveCard).toBeVisible();
-  await expect(recycledActiveCard.getByRole('button', { name: 'Has transactions' })).toBeDisabled();
-  await recycledActiveCard.getByRole('button', { name: 'Restore' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore account' }).click();
+  await expect(
+    activeCard.getByRole('button', { name: `Move ${activeAccountName} to recycle bin` }),
+  ).toBeDisabled();
 
-  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
-  await page
-    .locator('.account-card')
-    .filter({ hasText: activeAccountName })
-    .getByRole('link', { name: `View details for ${activeAccountName}` })
-    .click();
+  await activeCard.getByRole('link', { name: `View details for ${activeAccountName}` }).click();
   await expect(page.getByRole('heading', { name: activeAccountName })).toBeVisible();
   await expect(page.getByText('Account detail coffee run')).toBeVisible();
 });
