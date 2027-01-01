@@ -566,7 +566,9 @@ describe('finance input validation', () => {
       currency: 'USD',
       openingBalanceMinorUnits: 400_000,
       openingBalanceDate: '2026-12-01',
+      expectedClosingMinorUnits: 500_000,
     });
     expect(withOpeningDate.openingBalanceDate?.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+    expect(withOpeningDate.expectedClosingMinorUnits).toBe(500_000);
   });
 });

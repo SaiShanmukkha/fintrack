@@ -1023,10 +1023,11 @@ export async function createAccount(
 ): Promise<AccountRecord> {
   const db = await database();
   const now = new Date();
+  const { expectedClosingMinorUnits, ...accountFields } = input;
   const document: AccountDocument = {
     _id: new ObjectId(),
     ownerId,
-    ...input,
+    ...accountFields,
     openingBalanceDate: input.openingBalanceDate ?? null,
     creditLimitMinorUnits: input.creditLimitMinorUnits ?? null,
     statementClosingDay: input.statementClosingDay ?? null,
@@ -1039,6 +1040,25 @@ export async function createAccount(
     schemaVersion: 1 as const,
   };
   await accountCollection(db).insertOne(document);
+  if (expectedClosingMinorUnits !== undefined && expectedClosingMinorUnits !== null) {
+    const anchorDate = input.openingBalanceDate ?? now;
+    const yearMonth = dateOnly(anchorDate).slice(0, 7);
+    await db.collection('account_month_reconciliations').insertOne({
+      _id: new ObjectId(),
+      ownerId,
+      accountId: document._id,
+      yearMonth,
+      status: 'open',
+      expectedOpeningMinorUnits: input.openingBalanceMinorUnits,
+      expectedClosingMinorUnits,
+      anchorDateTime: dateOnly(anchorDate),
+      notes: 'Initial account balance checkpoint',
+      markedDoneAt: null,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1 as const,
+    });
+  }
   return {
     id: document._id.toHexString(),
     name: input.name,

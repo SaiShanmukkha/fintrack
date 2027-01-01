@@ -320,6 +320,7 @@ export type CreateAccountInput = {
   currency: string;
   openingBalanceMinorUnits: number;
   openingBalanceDate?: Date | null;
+  expectedClosingMinorUnits?: number | null;
   creditLimitMinorUnits?: number | null;
   statementClosingDay?: number | null;
   paymentDueDay?: number | null;

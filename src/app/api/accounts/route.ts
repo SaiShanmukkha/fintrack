@@ -33,9 +33,14 @@ export async function POST(request: Request) {
     const principal = await requireFinanceAdmin();
     const body = (await readObjectJson(request)) as Record<string, unknown>;
     const currency = typeof body.currency === 'string' ? body.currency.toUpperCase() : 'USD';
+    const expectedClosingMinorUnits =
+      typeof body.expectedClosingBalance === 'string' && body.expectedClosingBalance.trim()
+        ? parseMoneyInput(body.expectedClosingBalance, currency)
+        : null;
     const input = parseAccountInput({
       ...body,
       openingBalanceMinorUnits: parseMoneyInput(body.openingBalance, currency),
+      expectedClosingMinorUnits,
     });
     const account = await createAccount(principal.subject, input);
     return jsonResponse({ account }, 201);

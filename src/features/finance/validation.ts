@@ -136,6 +136,23 @@ export function parseAccountInput(input: unknown): CreateAccountInput {
     );
   }
 
+  let expectedClosingMinorUnits: number | null = null;
+  if (value.expectedClosingMinorUnits !== undefined && value.expectedClosingMinorUnits !== null) {
+    if (
+      typeof value.expectedClosingMinorUnits !== 'number' ||
+      !Number.isSafeInteger(value.expectedClosingMinorUnits)
+    ) {
+      throw new InputValidationError('Latest / ending balance must be a valid amount.');
+    }
+    if (Math.abs(value.expectedClosingMinorUnits) > Number.MAX_SAFE_INTEGER / scale) {
+      throw new InputValidationError('Latest / ending balance is too large.');
+    }
+    expectedClosingMinorUnits =
+      value.type === 'credit-card'
+        ? -Math.abs(value.expectedClosingMinorUnits)
+        : value.expectedClosingMinorUnits;
+  }
+
   let creditLimitMinorUnits: number | null = null;
   let statementClosingDay: number | null = null;
   let paymentDueDay: number | null = null;
@@ -163,6 +180,7 @@ export function parseAccountInput(input: unknown): CreateAccountInput {
     currency,
     openingBalanceMinorUnits: signedBalance,
     openingBalanceDate,
+    expectedClosingMinorUnits,
     creditLimitMinorUnits,
     statementClosingDay,
     paymentDueDay,

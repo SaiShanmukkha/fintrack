@@ -406,6 +406,22 @@ export function AccountManagement() {
                 starting balance.
               </small>
             </label>
+            <label className="form-field">
+              <span>Latest / expected ending balance (optional)</span>
+              <div className="amount-input">
+                <span>{currency}</span>
+                <input
+                  name="expectedClosingBalance"
+                  inputMode="decimal"
+                  pattern="-?[0-9]+(\.[0-9]{1,4})?"
+                  placeholder="Optional target for Timeline"
+                />
+              </div>
+              <small className="field-hint">
+                If entered, FinTrack creates an initial Timeline checkpoint for that month so you
+                can watch the gap shrink to 0 as you add transactions.
+              </small>
+            </label>
             <div className="form-actions">
               <span>Balances stay in the account&apos;s own currency.</span>
               <button className="primary-button" type="submit">
