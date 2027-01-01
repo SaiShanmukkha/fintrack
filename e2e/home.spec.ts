@@ -469,7 +469,7 @@ test('accounts use recycle bin rules and show related transactions on the accoun
   await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(activeAccountName);
-  await page.locator('input[name="latestBalance"]').fill('250.00');
+  await page.locator('input[name="latestBalance"]').fill('42.50');
   await page.getByRole('button', { name: /save account/i }).click();
   await expect(page.locator('.account-card').filter({ hasText: activeAccountName })).toBeVisible();
 
