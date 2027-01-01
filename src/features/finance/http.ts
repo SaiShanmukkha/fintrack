@@ -18,18 +18,17 @@ export function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-export async function readObjectJson(request: Request): Promise<unknown> {
+export async function readObjectJson(
+  request: Request,
+  maxBytes = maximumRequestBodyBytes,
+): Promise<unknown> {
   const contentLength = request.headers.get('content-length');
-  if (
-    contentLength &&
-    /^\d+$/.test(contentLength) &&
-    Number(contentLength) > maximumRequestBodyBytes
-  ) {
+  if (contentLength && /^\d+$/.test(contentLength) && Number(contentLength) > maxBytes) {
     throw new InputValidationError('Request body is too large.');
   }
 
   const reader = request.body?.getReader();
-  if (!reader) return parseObjectJson('');
+  if (!reader) return parseObjectJson('', maxBytes);
 
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
@@ -38,7 +37,7 @@ export async function readObjectJson(request: Request): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       totalBytes += value.byteLength;
-      if (totalBytes > maximumRequestBodyBytes) {
+      if (totalBytes > maxBytes) {
         await reader.cancel();
         throw new InputValidationError('Request body is too large.');
       }
@@ -61,7 +60,7 @@ export async function readObjectJson(request: Request): Promise<unknown> {
   } catch {
     throw new InputValidationError('Request body must be valid JSON.');
   }
-  return parseObjectJson(raw);
+  return parseObjectJson(raw, maxBytes);
 }
 
 export function assertSameOrigin(request: Request): void {
