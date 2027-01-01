@@ -384,13 +384,26 @@ export function TransactionManagement() {
         const firstIncomeCatId =
           loadedCategories.find((category) => !category.archived && category.type === 'income')
             ?.id ?? '';
-        setSourceAccountId(firstActiveAccountId);
-        setCsvAccountId(firstActiveAccountId);
+        const preferredAccountId =
+          activeFilters.accountId &&
+          loadedAccounts.some(
+            (account) => account.id === activeFilters.accountId && !account.archived,
+          )
+            ? activeFilters.accountId
+            : firstActiveAccountId;
+        const todayStr = localDateString(new Date());
+        const defaultEntryDate =
+          activeFilters.from &&
+          (todayStr < activeFilters.from || (activeFilters.to && todayStr > activeFilters.to))
+            ? activeFilters.from
+            : todayStr;
+        setSourceAccountId(preferredAccountId);
+        setCsvAccountId(preferredAccountId);
         setCsvExpenseCategoryId(firstExpenseCatId);
         setCsvIncomeCategoryId(firstIncomeCatId);
         setDestinationAccountId('');
         setCategoryId(firstExpenseCatId);
-        setTransactionDate(localDateString(new Date()));
+        setTransactionDate(defaultEntryDate);
         setTransactionTime(localTimeString(new Date()));
       } catch (loadError) {
         if (!cancelled) {
@@ -1208,10 +1221,18 @@ export function TransactionManagement() {
                         setDestinationAccountId(nextCardId);
                         const card = creditCardAccounts.find((c) => c.id === nextCardId);
                         if (card) {
-                          const matching = activeAccounts.find(
-                            (a) => a.type !== 'credit-card' && a.currency === card.currency,
+                          const currentSourceValid = activeAccounts.some(
+                            (a) =>
+                              a.id === sourceAccountId &&
+                              a.type !== 'credit-card' &&
+                              a.currency === card.currency,
                           );
-                          if (matching) setSourceAccountId(matching.id);
+                          if (!currentSourceValid) {
+                            const matching = activeAccounts.find(
+                              (a) => a.type !== 'credit-card' && a.currency === card.currency,
+                            );
+                            if (matching) setSourceAccountId(matching.id);
+                          }
                           if (
                             !descriptionInput.trim() ||
                             descriptionInput.endsWith('statement payment')
