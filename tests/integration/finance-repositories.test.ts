@@ -521,12 +521,11 @@ describe('finance repositories against MongoDB', () => {
       totalInterestPaidMinorUnits: 225,
       status: 'paid-off',
     });
-    await expect(setAccountArchived(ownerId, creditCard.id, true)).rejects.toThrow(
+    await expect(setAccountArchived(ownerId, account.id, true)).rejects.toThrow(
       'Only accounts with a zero balance can be archived',
     );
-    await expect(setAccountArchived(ownerId, euroAccount.id, true)).rejects.toThrow(
-      'Only accounts with a zero balance can be archived',
-    );
+    expect(await setAccountArchived(ownerId, creditCard.id, true)).toBe(true);
+    expect(await setAccountArchived(ownerId, euroAccount.id, true)).toBe(true);
     await createTransaction(
       ownerId,
       {

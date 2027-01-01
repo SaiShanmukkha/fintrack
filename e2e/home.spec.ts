@@ -139,7 +139,7 @@ test('an account can be added and archived', async ({ page }) => {
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(accountName);
   await page.getByLabel(/bank, company, or issuer/i).fill('Test Bank');
-  await page.getByLabel(/latest balance/i).fill('0.00');
+  await page.locator('input[name="latestBalance"]').fill('0.00');
   await page.getByRole('button', { name: /save account/i }).click();
   const card = page.locator('.account-card').filter({ hasText: accountName });
   await expect(card).toBeVisible();
@@ -179,13 +179,13 @@ test('income, expenses, and transfers update account balances', async ({ page })
 
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(checkingName);
-  await page.getByLabel(/latest balance/i).fill('1000.00');
+  await page.locator('input[name="latestBalance"]').fill('1000.00');
   await page.getByRole('button', { name: /save account/i }).click();
   await expect(page.getByRole('heading', { name: checkingName })).toBeVisible();
 
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(savingsName);
-  await page.getByLabel(/latest balance/i).fill('0.00');
+  await page.locator('input[name="latestBalance"]').fill('0.00');
   await page.getByRole('button', { name: /save account/i }).click();
   await expect(page.getByRole('heading', { name: savingsName })).toBeVisible();
 
@@ -274,7 +274,7 @@ test('a recurring payment is recorded once and advances its due date', async ({ 
   await page.goto('/accounts');
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(checkingName);
-  await page.getByLabel(/latest balance/i).fill('1000.00');
+  await page.locator('input[name="latestBalance"]').fill('1000.00');
   await page.getByRole('button', { name: /save account/i }).click();
 
   const accountResponse = await page.request.get('/api/accounts');
@@ -324,7 +324,7 @@ test('loan payments split interest from principal and update the cash account', 
   await waitForAccountsToLoad(page);
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(accountName);
-  await page.getByLabel(/latest balance/i).fill('1000.00');
+  await page.locator('input[name="latestBalance"]').fill('1000.00');
   await page.getByRole('button', { name: /save account/i }).click();
   await expect(page.getByRole('heading', { name: accountName })).toBeVisible();
 
@@ -450,7 +450,7 @@ test('accounts use recycle bin rules and show related transactions on the accoun
 
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(emptyAccountName);
-  await page.getByLabel(/latest balance/i).fill('0.00');
+  await page.locator('input[name="latestBalance"]').fill('0.00');
   await page.getByRole('button', { name: /save account/i }).click();
 
   const emptyCard = page.locator('.account-card').filter({ hasText: emptyAccountName });
@@ -469,7 +469,7 @@ test('accounts use recycle bin rules and show related transactions on the accoun
   await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(activeAccountName);
-  await page.getByLabel(/latest balance/i).fill('250.00');
+  await page.locator('input[name="latestBalance"]').fill('250.00');
   await page.getByRole('button', { name: /save account/i }).click();
   await expect(page.locator('.account-card').filter({ hasText: activeAccountName })).toBeVisible();
 
@@ -534,7 +534,7 @@ test('transactions support markdown notes, detail inspection, and a change ledge
   await waitForAccountsToLoad(page);
   await page.getByRole('button', { name: 'Add account' }).click();
   await page.getByLabel(/account name/i).fill(accountName);
-  await page.getByLabel(/latest balance/i).fill('500.00');
+  await page.locator('input[name="latestBalance"]').fill('500.00');
   await page.getByRole('button', { name: /save account/i }).click();
   await expect(page.locator('.account-card').filter({ hasText: accountName })).toBeVisible();
 

@@ -1399,8 +1399,8 @@ async function applyMigrations(db: Db): Promise<void> {
   });
 
   await applyMigration(db, '0015-scheduler-and-recurring-autopost', 15, async () => {
-    await db.command({
-      collMod: 'recurring_schedules',
+    await ensureCollection(db, {
+      name: 'recurring_schedules',
       validator: {
         $jsonSchema: {
           bsonType: 'object',
@@ -1449,7 +1449,6 @@ async function applyMigrations(db: Db): Promise<void> {
           },
         },
       },
-      validationLevel: 'strict',
     });
 
     await db
