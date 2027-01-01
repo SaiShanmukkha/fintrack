@@ -103,6 +103,7 @@ export function TimelineManagement() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
+  const [pendingScrollMonth, setPendingScrollMonth] = useState<string | null>(null);
   const [quickViewTxId, setQuickViewTxId] = useState<string | null>(null);
   const [activeStatement, setActiveStatement] = useState<AccountMonthStatementRecord | null>(null);
   const [statementStorageConfigured, setStatementStorageConfigured] = useState(false);
@@ -255,13 +256,76 @@ export function TimelineManagement() {
     }
   }
 
-  function scrollToMonth(yearMonth: string) {
+  useEffect(() => {
+    if (!pendingScrollMonth || !timeline) return;
+    const isLoaded = timeline.months.some((m) => m.yearMonth === pendingScrollMonth);
+    if (!isLoaded) return;
+    const targetMonth = pendingScrollMonth;
+    // Defer scrolling to the next paint so the newly mounted month node is in the DOM.
+    const rafId = window.requestAnimationFrame(() => {
+      const el = document.getElementById(`timeline-month-${targetMonth}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      setExpandedMonth(targetMonth);
+      setPendingScrollMonth(null);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [pendingScrollMonth, timeline]);
+
+  async function scrollToMonth(yearMonth: string) {
     const el = document.getElementById(`timeline-month-${yearMonth}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setExpandedMonth(yearMonth);
-    } else if (timeline?.hasMore) {
-      void loadEarlierMonths();
+      return;
+    }
+    if (!timeline || !timeline.hasMore || !timeline.nextBeforeMonth || isLoadingMore) return;
+
+    setIsLoadingMore(true);
+    setPendingScrollMonth(yearMonth);
+    try {
+      let cursor: string | null = timeline.nextBeforeMonth;
+      let hasMore: boolean = timeline.hasMore;
+      let latestPage: AccountTimelineReport = timeline;
+      const collected = [...timeline.months];
+      const seen = new Set(collected.map((m) => m.yearMonth));
+      let guard = 0;
+
+      while (hasMore && cursor && !seen.has(yearMonth) && guard < 10) {
+        guard += 1;
+        const params = new URLSearchParams({
+          accountId: timeline.account.id,
+          limit: '24',
+          beforeMonth: cursor,
+        });
+        const response = await fetch(`/api/timeline?${params.toString()}`, { cache: 'no-store' });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error ?? 'Could not load earlier months.');
+        const nextPage = body.timeline as AccountTimelineReport;
+        latestPage = nextPage;
+        for (const m of nextPage.months) {
+          if (!seen.has(m.yearMonth)) {
+            seen.add(m.yearMonth);
+            collected.push(m);
+          }
+        }
+        hasMore = nextPage.hasMore;
+        cursor = nextPage.nextBeforeMonth;
+      }
+
+      setTimeline({
+        ...latestPage,
+        months: collected,
+      });
+    } catch (loadError) {
+      setPendingScrollMonth(null);
+      const message =
+        loadError instanceof Error ? loadError.message : 'Could not jump to that month.';
+      setError(message);
+      toast.error(message);
+    } finally {
+      setIsLoadingMore(false);
     }
   }
 
