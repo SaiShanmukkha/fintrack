@@ -9753,6 +9753,109 @@ a.profile-stat-card:hover {
   border-style: dashed;
 }
 
+.timeline-account-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeline-account-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.timeline-archived-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.timeline-archived-toggle:hover {
+  border-color: var(--green);
+  color: var(--foreground);
+}
+
+.timeline-archived-toggle.is-on {
+  border-color: var(--green);
+  background: rgba(20, 128, 94, 0.08);
+  color: var(--green-dark);
+}
+
+.timeline-archived-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background-color 160ms ease;
+}
+
+.timeline-archived-toggle.is-on .timeline-archived-switch {
+  background: var(--green);
+}
+
+.timeline-archived-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.timeline-archived-toggle.is-on .timeline-archived-thumb {
+  transform: translateX(12px);
+}
+
+.timeline-archived-bubble {
+  position: absolute;
+  top: -8px;
+  right: -7px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 2px solid var(--background);
+  background: #d97706;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  transition: background-color 160ms ease;
+}
+
+.timeline-archived-toggle.is-on .timeline-archived-bubble {
+  background: var(--green);
+}
+
+:root[data-theme='dark'] .timeline-archived-toggle.is-on {
+  color: #7ee7be;
+  background: rgba(20, 128, 94, 0.18);
+}
+
 .timeline-account-chip-top small,
 .timeline-account-chip-bottom small {
   font-size: 11px;

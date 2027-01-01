@@ -414,6 +414,66 @@ export function TimelineManagement() {
 
   return (
     <div className="management-page timeline-page">
+      {/* Per-Account Entity Switcher at Top */}
+      {accounts.length > 0 && (
+        <section className="timeline-account-header" aria-label="Select account timeline">
+          <div className="timeline-account-header-row">
+            <span className="timeline-flagged-label">Accounts</span>
+            {archivedCount > 0 && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showArchivedAccounts}
+                className={`timeline-archived-toggle ${showArchivedAccounts ? 'is-on' : ''}`}
+                onClick={toggleArchivedAccounts}
+              >
+                <span className="timeline-archived-switch" aria-hidden="true">
+                  <span className="timeline-archived-thumb" />
+                </span>
+                <span>Archived</span>
+                <span className="timeline-archived-bubble" aria-label={`${archivedCount} archived`}>
+                  {archivedCount}
+                </span>
+              </button>
+            )}
+          </div>
+          <div className="timeline-account-bar">
+            {visibleAccounts.map((acc) => {
+              const isSelected = acc.id === selectedAccountId;
+              return (
+                <button
+                  key={acc.id}
+                  type="button"
+                  className={`timeline-account-chip ${isSelected ? 'is-active' : ''} ${acc.archived ? 'is-archived' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    if (acc.id === selectedAccountId) return;
+                    setSelectedAccountId(acc.id);
+                    setExpandedMonth(null);
+                    setShowAddMonth(false);
+                    void loadTimeline(acc.id);
+                  }}
+                >
+                  <span className="timeline-account-chip-top">
+                    <span className="timeline-account-chip-title">
+                      <strong>{acc.name}</strong>
+                      {acc.archived && (
+                        <span className="status-pill muted timeline-archived-tag">Archived</span>
+                      )}
+                    </span>
+                    <small>{accountTypeLabels[acc.type]}</small>
+                  </span>
+                  <span className="timeline-account-chip-bottom">
+                    <small>{acc.institution || 'Personal'}</small>
+                    <span>{formatMoney(acc.currentBalanceMinorUnits, acc.currency)}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <div className="management-heading">
         <div>
           <p className="eyebrow">PER-ACCOUNT BACKFILL &amp; RECONCILIATION</p>
@@ -424,18 +484,6 @@ export function TimelineManagement() {
           </p>
         </div>
         <div className="account-view-controls">
-          {archivedCount > 0 && (
-            <button
-              className={`filter-button ${showArchivedAccounts ? 'is-active' : ''}`}
-              type="button"
-              aria-pressed={showArchivedAccounts}
-              onClick={toggleArchivedAccounts}
-            >
-              {showArchivedAccounts
-                ? `Hide archived (${archivedCount})`
-                : `Show archived (${archivedCount})`}
-            </button>
-          )}
           {timeline && (
             <Link className="filter-button" href={`/accounts/${timeline.account.id}`}>
               Account details
@@ -453,44 +501,6 @@ export function TimelineManagement() {
           )}
         </div>
       </div>
-
-      {/* Per-Account Entity Switcher */}
-      {visibleAccounts.length > 0 && (
-        <section className="timeline-account-bar" aria-label="Select account timeline">
-          {visibleAccounts.map((acc) => {
-            const isSelected = acc.id === selectedAccountId;
-            return (
-              <button
-                key={acc.id}
-                type="button"
-                className={`timeline-account-chip ${isSelected ? 'is-active' : ''} ${acc.archived ? 'is-archived' : ''}`}
-                aria-pressed={isSelected}
-                onClick={() => {
-                  if (acc.id === selectedAccountId) return;
-                  setSelectedAccountId(acc.id);
-                  setExpandedMonth(null);
-                  setShowAddMonth(false);
-                  void loadTimeline(acc.id);
-                }}
-              >
-                <span className="timeline-account-chip-top">
-                  <span className="timeline-account-chip-title">
-                    <strong>{acc.name}</strong>
-                    {acc.archived && (
-                      <span className="status-pill muted timeline-archived-tag">Archived</span>
-                    )}
-                  </span>
-                  <small>{accountTypeLabels[acc.type]}</small>
-                </span>
-                <span className="timeline-account-chip-bottom">
-                  <small>{acc.institution || 'Personal'}</small>
-                  <span>{formatMoney(acc.currentBalanceMinorUnits, acc.currency)}</span>
-                </span>
-              </button>
-            );
-          })}
-        </section>
-      )}
 
       {error && (
         <p className="form-alert error-alert" role="alert">
