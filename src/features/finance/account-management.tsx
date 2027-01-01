@@ -396,10 +396,13 @@ export function AccountManagement() {
               </small>
             </label>
             <div className="form-field">
-              <span>Balance as of date</span>
+              <span>
+                Balance as of date <b>*</b>
+              </span>
               <DateTimePicker
                 mode="date"
                 name="openingBalanceDate"
+                required
                 defaultValue={new Date().toISOString().slice(0, 10)}
                 maxDate={new Date().toISOString().slice(0, 10)}
                 ariaLabel="Balance as of date"
