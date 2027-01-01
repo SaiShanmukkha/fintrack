@@ -282,6 +282,7 @@ export function TransactionManagement() {
   const [pendingReceipts, setPendingReceipts] = useState<File[]>([]);
   const [draftFilters, setDraftFilters] = useState<FilterDraft>(initialFiltersFromUrl);
   const [activeFilters, setActiveFilters] = useState<FilterDraft>(initialFiltersFromUrl);
+  const initialFiltersRef = useRef(activeFilters);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [quickViewTxId, setQuickViewTxId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -392,14 +393,15 @@ export function TransactionManagement() {
         const firstIncomeCatId =
           loadedCategories.find((category) => !category.archived && category.type === 'income')
             ?.id ?? '';
+        const initFilters = initialFiltersRef.current;
         const preferredAccountId =
-          activeFilters.accountId &&
+          initFilters.accountId &&
           loadedAccounts.some(
-            (account) => account.id === activeFilters.accountId && !account.archived,
+            (account) => account.id === initFilters.accountId && !account.archived,
           )
-            ? activeFilters.accountId
+            ? initFilters.accountId
             : firstActiveAccountId;
-        const defaultEntryDate = defaultDateForFilters(activeFilters);
+        const defaultEntryDate = defaultDateForFilters(initFilters);
         setSourceAccountId(preferredAccountId);
         setCsvAccountId(preferredAccountId);
         setCsvExpenseCategoryId(firstExpenseCatId);

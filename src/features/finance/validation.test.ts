@@ -8,6 +8,7 @@ import {
   parseCsvImportInput,
   parseMerchantInput,
   parseMoneyInput,
+  parseMonthReconciliationInput,
   parseLoanInput,
   parseLoanPaymentInput,
   parseObjectJson,
@@ -570,5 +571,253 @@ describe('finance input validation', () => {
     });
     expect(withOpeningDate.openingBalanceDate?.toISOString()).toBe('2026-12-01T00:00:00.000Z');
     expect(withOpeningDate.expectedClosingMinorUnits).toBe(500_000);
+  });
+
+  it('covers error branches and edge cases across account, merchant, reconciliation, budget, paycheck, and CSV validators', () => {
+    // parseAccountInput error branches
+    expect(() =>
+      parseAccountInput({
+        name: 'Card',
+        institution: 'Bank',
+        type: 'credit-card',
+        currency: 'USD',
+        openingBalanceMinorUnits: 1000,
+        expectedClosingMinorUnits: 1.5,
+      }),
+    ).toThrow(InputValidationError);
+    expect(() =>
+      parseAccountInput({
+        name: 'Card',
+        institution: 'Bank',
+        type: 'credit-card',
+        currency: 'USD',
+        openingBalanceMinorUnits: 1000,
+        expectedClosingMinorUnits: Number.MAX_SAFE_INTEGER,
+      }),
+    ).toThrow(InputValidationError);
+    expect(
+      parseAccountInput({
+        name: 'Card',
+        institution: 'Bank',
+        type: 'credit-card',
+        currency: 'USD',
+        openingBalanceMinorUnits: 1000,
+        expectedClosingMinorUnits: 2500,
+        creditLimitMinorUnits: 500_000,
+      }),
+    ).toMatchObject({ expectedClosingMinorUnits: -2500, creditLimitMinorUnits: 500_000 });
+    expect(() =>
+      parseAccountInput({
+        name: 'Card',
+        institution: 'Bank',
+        type: 'credit-card',
+        currency: 'USD',
+        openingBalanceMinorUnits: 1000,
+        statementClosingDay: 35,
+      }),
+    ).toThrow(InputValidationError);
+
+    // parseUpdateAccountInput
+    expect(() => parseUpdateAccountInput(null)).toThrow(InputValidationError);
+    expect(() => parseUpdateAccountInput({})).toThrow(InputValidationError);
+    expect(() => parseUpdateAccountInput({ institution: 123 })).toThrow(InputValidationError);
+    expect(() => parseUpdateAccountInput({ type: 'invalid' })).toThrow(InputValidationError);
+    expect(() => parseUpdateAccountInput({ openingBalanceMinorUnits: 1.5 })).toThrow(
+      InputValidationError,
+    );
+    expect(() => parseUpdateAccountInput({ openingBalanceDate: 123 })).toThrow(
+      InputValidationError,
+    );
+    expect(() => parseUpdateAccountInput({ creditLimitMinorUnits: -10 })).toThrow(
+      InputValidationError,
+    );
+    expect(
+      parseUpdateAccountInput({
+        name: 'Updated',
+        institution: 'Chase',
+        type: 'checking',
+        openingBalanceMinorUnits: 10000,
+        openingBalanceDate: '2026-12-01',
+        creditLimitMinorUnits: null,
+        statementClosingDay: null,
+        paymentDueDay: 15,
+      }),
+    ).toMatchObject({
+      name: 'Updated',
+      openingBalanceMinorUnits: 10000,
+      creditLimitMinorUnits: null,
+      paymentDueDay: 15,
+    });
+    expect(parseUpdateAccountInput({ openingBalanceDate: '' })).toMatchObject({
+      openingBalanceDate: null,
+    });
+
+    // parseMerchantInput & parseUpdateMerchantInput
+    expect(() => parseMerchantInput(null)).toThrow(InputValidationError);
+    expect(() => parseUpdateMerchantInput(null)).toThrow(InputValidationError);
+    expect(() => parseUpdateMerchantInput({})).toThrow(InputValidationError);
+    expect(parseMerchantInput({ name: '  Costco  ' })).toEqual({ name: 'Costco' });
+    expect(parseUpdateMerchantInput({ name: 'Target' })).toEqual({ name: 'Target' });
+
+    // parseMonthReconciliationInput
+    expect(() => parseMonthReconciliationInput(null)).toThrow(InputValidationError);
+    expect(() =>
+      parseMonthReconciliationInput({
+        accountId: '64f000000000000000000001',
+        yearMonth: '2026-13',
+        status: 'open',
+      }),
+    ).toThrow(InputValidationError);
+    expect(() =>
+      parseMonthReconciliationInput({
+        accountId: '64f000000000000000000001',
+        yearMonth: '2026-12',
+        status: 'bad',
+      }),
+    ).toThrow(InputValidationError);
+    expect(() =>
+      parseMonthReconciliationInput({
+        accountId: '64f000000000000000000001',
+        yearMonth: '2026-12',
+        status: 'open',
+        anchorDateTime: 'not-a-date',
+      }),
+    ).toThrow(InputValidationError);
+    expect(() =>
+      parseMonthReconciliationInput({
+        accountId: '64f000000000000000000001',
+        yearMonth: '2026-12',
+        status: 'open',
+        anchorDateTime: '2099-01-01T00:00',
+      }),
+    ).toThrow(InputValidationError);
+    expect(
+      parseMonthReconciliationInput({
+        accountId: '64f000000000000000000001',
+        yearMonth: '2026-12',
+        status: 'done',
+        expectedOpening: '1000.00',
+        expectedClosing: '1200.00',
+        anchorDateTime: '2026-12-01T00:00',
+        notes: 'Checked',
+      }),
+    ).toMatchObject({
+      yearMonth: '2026-12',
+      status: 'done',
+      expectedOpening: '1000.00',
+      expectedClosing: '1200.00',
+    });
+
+    // parseBudgetInput
+    expect(() => parseBudgetInput(null)).toThrow(InputValidationError);
+    expect(() =>
+      parseBudgetInput({
+        categoryId: '64f000000000000000000002',
+        currency: 'ZZZ',
+        monthlyLimit: '500.00',
+      }),
+    ).toThrow(InputValidationError);
+
+    // parsePaycheckTemplateInput
+    expect(() => parsePaycheckTemplateInput(null)).toThrow(InputValidationError);
+
+    // parseCsvImportInput
+    expect(() => parseCsvImportInput(null)).toThrow(InputValidationError);
+    expect(() => parseCsvImportInput({ rows: [] })).toThrow(InputValidationError);
+    expect(() =>
+      parseCsvImportInput({
+        rows: [
+          {
+            type: 'transfer',
+            accountId: '64f000000000000000000001',
+            categoryId: '64f000000000000000000002',
+            amount: '10.00',
+            description: 'Bad type',
+            transactionDate: '2026-03-14',
+          },
+        ],
+      }),
+    ).toThrow(InputValidationError);
+    expect(
+      parseCsvImportInput({
+        rows: [
+          {
+            type: 'income',
+            accountId: '64f000000000000000000001',
+            categoryId: '64f000000000000000000002',
+            amount: '120.00',
+            description: 'Bonus',
+            merchantName: 'Employer',
+            notes: 'Q1',
+            flag: 'reconciled',
+            tags: ['work', '#bonus'],
+            transactionDate: '2026-03-14',
+            transactionTime: '09:15',
+          },
+        ],
+      })[0],
+    ).toMatchObject({
+      type: 'income',
+      flag: 'reconciled',
+      tags: ['work', 'bonus'],
+    });
+
+    // parseTransactionInput card-payment + invalid time + tags/flags
+    expect(
+      parseTransactionInput({
+        type: 'card-payment',
+        accountId: '64f000000000000000000001',
+        amount: '150.00',
+        description: 'Cash payment',
+        transactionDate: '2026-04-12T10:30:00Z',
+      }),
+    ).toMatchObject({ type: 'card-payment', description: 'Cash payment' });
+    expect(() =>
+      parseTransactionInput({
+        type: 'expense',
+        accountId: '64f000000000000000000001',
+        categoryId: '64f000000000000000000002',
+        amount: '10.00',
+        description: 'Bad time',
+        transactionDate: '2026-04-12',
+        transactionTime: '25:99',
+      }),
+    ).toThrow(InputValidationError);
+    expect(() =>
+      parseTransactionInput({
+        type: 'expense',
+        accountId: '64f000000000000000000001',
+        categoryId: '64f000000000000000000002',
+        amount: '10.00',
+        description: 'Bad flag',
+        flag: 'invalid-flag',
+        transactionDate: '2026-04-12',
+      }),
+    ).toThrow(InputValidationError);
+
+    // parseUpdateTransactionInput with flag, tags, time, merchant
+    expect(
+      parseUpdateTransactionInput({
+        description: 'Edited',
+        notes: 'Updated note',
+        flag: null,
+        tags: ['tag1', 'tag2'],
+        transactionDate: '2026-04-12',
+        transactionTime: '08:45',
+      }),
+    ).toMatchObject({
+      description: 'Edited',
+      flag: null,
+      tags: ['tag1', 'tag2'],
+    });
+
+    // parseTransactionFilters error branches
+    expect(() => parseTransactionFilters(new URLSearchParams('flag=bad'))).toThrow(
+      InputValidationError,
+    );
+    expect(() => parseTransactionFilters(new URLSearchParams('from=bad-date'))).toThrow(
+      InputValidationError,
+    );
+    expect(parseVoidReason(null)).toBe('');
   });
 });
