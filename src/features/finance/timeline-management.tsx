@@ -96,6 +96,7 @@ export function TimelineManagement() {
   const canManage = useCanManageFinance();
   const toast = useToast();
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
+  const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [timeline, setTimeline] = useState<AccountTimelineReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -393,6 +394,22 @@ export function TimelineManagement() {
   }
 
   const currency = timeline?.account.currency ?? 'USD';
+  const archivedCount = accounts.filter((acc) => acc.archived).length;
+  const visibleAccounts = showArchivedAccounts ? accounts : accounts.filter((acc) => !acc.archived);
+
+  function toggleArchivedAccounts() {
+    const nextShow = !showArchivedAccounts;
+    setShowArchivedAccounts(nextShow);
+    if (!nextShow && timeline?.account.archived) {
+      const firstActive = accounts.find((acc) => !acc.archived);
+      if (firstActive) {
+        setSelectedAccountId(firstActive.id);
+        setExpandedMonth(null);
+        setShowAddMonth(false);
+        void loadTimeline(firstActive.id);
+      }
+    }
+  }
 
   return (
     <div className="management-page timeline-page">
@@ -406,6 +423,18 @@ export function TimelineManagement() {
           </p>
         </div>
         <div className="account-view-controls">
+          {archivedCount > 0 && (
+            <button
+              className={`filter-button ${showArchivedAccounts ? 'is-active' : ''}`}
+              type="button"
+              aria-pressed={showArchivedAccounts}
+              onClick={toggleArchivedAccounts}
+            >
+              {showArchivedAccounts
+                ? `Hide archived (${archivedCount})`
+                : `Show archived (${archivedCount})`}
+            </button>
+          )}
           {timeline && (
             <Link className="filter-button" href={`/accounts/${timeline.account.id}`}>
               Account details
@@ -425,15 +454,15 @@ export function TimelineManagement() {
       </div>
 
       {/* Per-Account Entity Switcher */}
-      {accounts.length > 0 && (
+      {visibleAccounts.length > 0 && (
         <section className="timeline-account-bar" aria-label="Select account timeline">
-          {accounts.map((acc) => {
+          {visibleAccounts.map((acc) => {
             const isSelected = acc.id === selectedAccountId;
             return (
               <button
                 key={acc.id}
                 type="button"
-                className={`timeline-account-chip ${isSelected ? 'is-active' : ''}`}
+                className={`timeline-account-chip ${isSelected ? 'is-active' : ''} ${acc.archived ? 'is-archived' : ''}`}
                 aria-pressed={isSelected}
                 onClick={() => {
                   if (acc.id === selectedAccountId) return;
@@ -444,7 +473,12 @@ export function TimelineManagement() {
                 }}
               >
                 <span className="timeline-account-chip-top">
-                  <strong>{acc.name}</strong>
+                  <span className="timeline-account-chip-title">
+                    <strong>{acc.name}</strong>
+                    {acc.archived && (
+                      <span className="status-pill muted timeline-archived-tag">Archived</span>
+                    )}
+                  </span>
                   <small>{accountTypeLabels[acc.type]}</small>
                 </span>
                 <span className="timeline-account-chip-bottom">

@@ -38,7 +38,8 @@ export async function GET(request: Request) {
     }
     const beforeMonth = beforeMonthParam ?? undefined;
     const accounts = await listAccounts(principal.subject, true);
-    const targetAccountId = requestedAccountId || accounts[0]?.id;
+    const targetAccountId =
+      requestedAccountId || accounts.find((acc) => !acc.archived)?.id || accounts[0]?.id;
     if (!targetAccountId) {
       return jsonResponse({
         accounts,

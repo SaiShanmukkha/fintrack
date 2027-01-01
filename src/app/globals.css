@@ -9735,6 +9735,24 @@ a.profile-stat-card:hover {
   font-size: 13px;
 }
 
+.timeline-account-chip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.timeline-archived-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  line-height: 1.4;
+}
+
+.timeline-account-chip.is-archived {
+  opacity: 0.85;
+  border-style: dashed;
+}
+
 .timeline-account-chip-top small,
 .timeline-account-chip-bottom small {
   font-size: 11px;
