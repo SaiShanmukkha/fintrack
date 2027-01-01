@@ -331,4 +331,38 @@ describe('account timeline and out-of-order backfill reconciliation', () => {
     expect(page2.nextBeforeMonth).toBeNull();
     expect(page2.earliestYearMonth).toBe('2026-01');
   });
+
+  it('uses account.openingBalanceDate as an implicit anchor when backfilling earlier months', () => {
+    const accountWithDate = {
+      ...sampleAccount,
+      openingBalanceMinorUnits: 400_000,
+      openingBalanceDate: '2026-12-01',
+    };
+    const report = buildAccountTimeline(
+      accountWithDate,
+      [
+        {
+          yearMonth: '2026-11',
+          inflowMinorUnits: 100_000,
+          outflowMinorUnits: 40_000,
+          transactionCount: 3,
+        },
+        {
+          yearMonth: '2026-12',
+          inflowMinorUnits: 150_000,
+          outflowMinorUnits: 50_000,
+          transactionCount: 4,
+        },
+      ],
+      [],
+      '2026-12',
+    );
+
+    const nov = report.months.find((m) => m.yearMonth === '2026-11')!;
+    const dec = report.months.find((m) => m.yearMonth === '2026-12')!;
+    expect(dec.computedOpeningMinorUnits).toBe(400_000);
+    expect(dec.computedClosingMinorUnits).toBe(500_000);
+    expect(nov.computedClosingMinorUnits).toBe(400_000);
+    expect(nov.computedOpeningMinorUnits).toBe(340_000);
+  });
 });

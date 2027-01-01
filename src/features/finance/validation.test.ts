@@ -558,5 +558,15 @@ describe('finance input validation', () => {
       transactionTime: '14:35',
     });
     expect(withTime.transactionDate.toISOString()).toBe('2026-04-12T14:35:00.000Z');
+
+    const withOpeningDate = parseAccountInput({
+      name: 'Backfill Checking',
+      institution: 'Chase',
+      type: 'checking',
+      currency: 'USD',
+      openingBalanceMinorUnits: 400_000,
+      openingBalanceDate: '2026-12-01',
+    });
+    expect(withOpeningDate.openingBalanceDate?.toISOString()).toBe('2026-12-01T00:00:00.000Z');
   });
 });

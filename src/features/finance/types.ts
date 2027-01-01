@@ -267,6 +267,7 @@ export type AccountRecord = {
   type: AccountType;
   currency: string;
   openingBalanceMinorUnits: number;
+  openingBalanceDate?: string | null;
   currentBalanceMinorUnits: number;
   creditLimitMinorUnits: number | null;
   statementClosingDay: number | null;
@@ -283,6 +284,8 @@ export type UpdateAccountInput = {
   name?: string;
   institution?: string;
   type?: AccountType;
+  openingBalanceMinorUnits?: number;
+  openingBalanceDate?: Date | null;
   creditLimitMinorUnits?: number | null;
   statementClosingDay?: number | null;
   paymentDueDay?: number | null;
@@ -316,6 +319,7 @@ export type CreateAccountInput = {
   type: AccountType;
   currency: string;
   openingBalanceMinorUnits: number;
+  openingBalanceDate?: Date | null;
   creditLimitMinorUnits?: number | null;
   statementClosingDay?: number | null;
   paymentDueDay?: number | null;

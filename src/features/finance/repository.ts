@@ -86,6 +86,7 @@ type AccountDocument = {
   type: AccountRecord['type'];
   currency: string;
   openingBalanceMinorUnits: number;
+  openingBalanceDate?: Date | null;
   creditLimitMinorUnits?: number | null;
   statementClosingDay?: number | null;
   paymentDueDay?: number | null;
@@ -821,11 +822,31 @@ async function hydrateAccountRecords(
   documents: AccountDocument[],
 ): Promise<AccountRecord[]> {
   if (documents.length === 0) return [];
+  const cutoffBranches = documents
+    .filter((doc) => doc.openingBalanceDate instanceof Date)
+    .map((doc) => ({
+      case: { $eq: ['$effects.accountId', doc._id] },
+      then: {
+        $cond: [{ $gte: ['$transactionDate', doc.openingBalanceDate] }, '$effects.delta', 0],
+      },
+    }));
+
+  const effectiveDeltaExpr =
+    cutoffBranches.length > 0
+      ? {
+          $switch: {
+            branches: cutoffBranches,
+            default: '$effects.delta',
+          },
+        }
+      : '$effects.delta';
+
   const movements = await transactionCollection(db)
     .aggregate<{ _id: ObjectId; netMinorUnits: number; txCount: number }>([
       { $match: { ownerId, ...notVoidedTransactionFilter } },
       {
         $project: {
+          transactionDate: 1,
           effects: [
             {
               accountId: '$accountId',
@@ -851,7 +872,7 @@ async function hydrateAccountRecords(
       {
         $group: {
           _id: '$effects.accountId',
-          netMinorUnits: { $sum: '$effects.delta' },
+          netMinorUnits: { $sum: effectiveDeltaExpr },
           txCount: { $sum: '$effects.count' },
         },
       },
@@ -879,6 +900,9 @@ async function hydrateAccountRecords(
       type: document.type,
       currency: document.currency,
       openingBalanceMinorUnits: document.openingBalanceMinorUnits,
+      openingBalanceDate: document.openingBalanceDate
+        ? dateOnly(document.openingBalanceDate)
+        : null,
       currentBalanceMinorUnits,
       creditLimitMinorUnits: document.creditLimitMinorUnits ?? null,
       statementClosingDay: document.statementClosingDay ?? null,
@@ -1003,6 +1027,7 @@ export async function createAccount(
     _id: new ObjectId(),
     ownerId,
     ...input,
+    openingBalanceDate: input.openingBalanceDate ?? null,
     creditLimitMinorUnits: input.creditLimitMinorUnits ?? null,
     statementClosingDay: input.statementClosingDay ?? null,
     paymentDueDay: input.paymentDueDay ?? null,
@@ -1021,6 +1046,7 @@ export async function createAccount(
     type: input.type,
     currency: input.currency,
     openingBalanceMinorUnits: input.openingBalanceMinorUnits,
+    openingBalanceDate: document.openingBalanceDate ? dateOnly(document.openingBalanceDate) : null,
     currentBalanceMinorUnits: input.openingBalanceMinorUnits,
     creditLimitMinorUnits: document.creditLimitMinorUnits ?? null,
     statementClosingDay: document.statementClosingDay ?? null,
@@ -1055,6 +1081,16 @@ export async function updateAccount(
   }
   if (patch.institution !== undefined) set.institution = patch.institution;
   if (patch.type !== undefined) set.type = patch.type;
+  if (patch.openingBalanceMinorUnits !== undefined) {
+    const effectiveType = patch.type ?? current.type;
+    set.openingBalanceMinorUnits =
+      effectiveType === 'credit-card'
+        ? -Math.abs(patch.openingBalanceMinorUnits)
+        : patch.openingBalanceMinorUnits;
+  }
+  if (patch.openingBalanceDate !== undefined) {
+    set.openingBalanceDate = patch.openingBalanceDate;
+  }
   if (patch.creditLimitMinorUnits !== undefined) {
     set.creditLimitMinorUnits = patch.creditLimitMinorUnits;
   }

@@ -128,6 +128,14 @@ export function parseAccountInput(input: unknown): CreateAccountInput {
       ? -Math.abs(openingBalanceMinorUnits as number)
       : (openingBalanceMinorUnits as number);
 
+  let openingBalanceDate: Date | null = null;
+  if (typeof value.openingBalanceDate === 'string' && value.openingBalanceDate.trim()) {
+    openingBalanceDate = parseCalendarDate(
+      value.openingBalanceDate.trim(),
+      'starting balance date',
+    );
+  }
+
   let creditLimitMinorUnits: number | null = null;
   let statementClosingDay: number | null = null;
   let paymentDueDay: number | null = null;
@@ -154,6 +162,7 @@ export function parseAccountInput(input: unknown): CreateAccountInput {
     type: value.type as AccountType,
     currency,
     openingBalanceMinorUnits: signedBalance,
+    openingBalanceDate,
     creditLimitMinorUnits,
     statementClosingDay,
     paymentDueDay,
@@ -428,6 +437,30 @@ export function parseUpdateAccountInput(input: unknown): UpdateAccountInput {
       throw new InputValidationError('Choose a valid account type.');
     }
     patch.type = value.type as AccountType;
+  }
+  if (value.openingBalanceMinorUnits !== undefined) {
+    if (
+      typeof value.openingBalanceMinorUnits !== 'number' ||
+      !Number.isSafeInteger(value.openingBalanceMinorUnits)
+    ) {
+      throw new InputValidationError('Starting balance must be a valid amount.');
+    }
+    patch.openingBalanceMinorUnits = value.openingBalanceMinorUnits;
+  }
+  if (value.openingBalanceDate !== undefined) {
+    if (
+      value.openingBalanceDate === null ||
+      (typeof value.openingBalanceDate === 'string' && !value.openingBalanceDate.trim())
+    ) {
+      patch.openingBalanceDate = null;
+    } else if (typeof value.openingBalanceDate === 'string') {
+      patch.openingBalanceDate = parseCalendarDate(
+        value.openingBalanceDate.trim(),
+        'starting balance date',
+      );
+    } else {
+      throw new InputValidationError('Choose a valid starting balance date.');
+    }
   }
   if (value.creditLimitMinorUnits !== undefined) {
     if (value.creditLimitMinorUnits === null) {

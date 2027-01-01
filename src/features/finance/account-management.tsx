@@ -273,7 +273,10 @@ export function AccountManagement() {
           <div className="panel-heading">
             <div>
               <h2 id="account-form-title">Add an account</h2>
-              <p>Start with the balance you have today.</p>
+              <p>
+                Enter your balance as of today or any past start date if you plan to backfill
+                earlier months.
+              </p>
             </div>
             <span className="form-step">
               01 <i>/</i> 02
@@ -388,6 +391,19 @@ export function AccountManagement() {
               </div>
               <small>
                 Use a negative balance for an overdraft. For a credit card, enter the amount owed.
+              </small>
+            </label>
+            <label className="form-field">
+              <span>Balance as of date</span>
+              <input
+                name="openingBalanceDate"
+                type="date"
+                defaultValue={new Date().toISOString().slice(0, 10)}
+              />
+              <small className="field-hint">
+                Transactions on or after this date update your current balance. Earlier backfilled
+                transactions stay in your history &amp; Timeline without double-counting this
+                starting balance.
               </small>
             </label>
             <div className="form-actions">

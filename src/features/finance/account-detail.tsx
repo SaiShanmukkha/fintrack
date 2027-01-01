@@ -31,7 +31,24 @@ type PendingAction =
   | { kind: 'recycle' }
   | { kind: 'restore-bin' }
   | { kind: 'permanent-delete' }
-  | { kind: 'edit'; payload: { name: string; institution: string; type: AccountType } };
+  | {
+      kind: 'edit';
+      payload: {
+        name: string;
+        institution: string;
+        type: AccountType;
+        openingBalance?: string;
+        openingBalanceDate?: string | null;
+      };
+    };
+
+function formatEditableAmount(minorUnits: number, currency: string): string {
+  const digits =
+    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  const divisor = 10 ** digits;
+  return (minorUnits / divisor).toFixed(digits);
+}
 
 export function AccountDetail({ accountId }: { accountId: string }) {
   const router = useRouter();
@@ -101,7 +118,18 @@ export function AccountDetail({ accountId }: { accountId: string }) {
     const name = String(form.get('name') ?? '').trim();
     const institution = String(form.get('institution') ?? '').trim();
     const type = String(form.get('type') ?? 'checking') as AccountType;
-    setPendingAction({ kind: 'edit', payload: { name, institution, type } });
+    const openingBalance = String(form.get('openingBalance') ?? '').trim();
+    const openingBalanceDateRaw = String(form.get('openingBalanceDate') ?? '').trim();
+    setPendingAction({
+      kind: 'edit',
+      payload: {
+        name,
+        institution,
+        type,
+        ...(openingBalance ? { openingBalance } : {}),
+        openingBalanceDate: openingBalanceDateRaw || null,
+      },
+    });
   }
 
   async function executePendingAction() {
@@ -366,7 +394,10 @@ export function AccountDetail({ accountId }: { accountId: string }) {
               <strong>{formatMoney(account.currentBalanceMinorUnits, account.currency)}</strong>
             </article>
             <article className="panel account-detail-metric">
-              <small>Opening balance</small>
+              <small>
+                Starting balance
+                {account.openingBalanceDate ? ` · as of ${account.openingBalanceDate}` : ''}
+              </small>
               <strong>{formatMoney(account.openingBalanceMinorUnits, account.currency)}</strong>
             </article>
             <article className="panel account-detail-metric">
@@ -388,7 +419,10 @@ export function AccountDetail({ accountId }: { accountId: string }) {
               <div className="panel-heading">
                 <div>
                   <h2 id="edit-account-title">Edit account details</h2>
-                  <p>Currency and starting balance stay fixed to preserve ledger integrity.</p>
+                  <p>
+                    Currency stays fixed. You can update the starting balance and its &ldquo;as
+                    of&rdquo; date anytime as you backfill earlier months.
+                  </p>
                 </div>
               </div>
               <form className="finance-form" onSubmit={submitEditForm}>
@@ -413,6 +447,32 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                       </option>
                     ))}
                   </select>
+                </label>
+                <label className="form-field">
+                  <span>Starting balance ({account.currency})</span>
+                  <input
+                    name="openingBalance"
+                    inputMode="decimal"
+                    pattern="-?[0-9]+(\.[0-9]{1,4})?"
+                    defaultValue={formatEditableAmount(
+                      account.type === 'credit-card'
+                        ? Math.abs(account.openingBalanceMinorUnits)
+                        : account.openingBalanceMinorUnits,
+                      account.currency,
+                    )}
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Balance as of date</span>
+                  <input
+                    name="openingBalanceDate"
+                    type="date"
+                    defaultValue={account.openingBalanceDate ?? ''}
+                  />
+                  <small className="field-hint">
+                    Leave blank to include all transactions in current balance, or set a date so
+                    only transactions on/after it change current balance.
+                  </small>
                 </label>
                 <div className="form-actions">
                   <span>Changes apply immediately across your ledger and reports.</span>

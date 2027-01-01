@@ -81,7 +81,13 @@ export function buildAccountTimeline(
   const activityByMonth = new Map(activities.map((a) => [a.yearMonth, a]));
   const reconByMonth = new Map(reconciliations.map((r) => [r.yearMonth, r]));
 
-  const allKeys = [...activityByMonth.keys(), ...reconByMonth.keys(), todayYearMonth].sort();
+  const openingYm = account.openingBalanceDate?.slice(0, 7);
+  const allKeys = [
+    ...activityByMonth.keys(),
+    ...reconByMonth.keys(),
+    ...(openingYm ? [openingYm] : []),
+    todayYearMonth,
+  ].sort();
 
   const minMonth = allKeys[0] ?? todayYearMonth;
   const maxMonth = allKeys[allKeys.length - 1] ?? todayYearMonth;
@@ -118,12 +124,34 @@ export function buildAccountTimeline(
   const computedClosings = new Array<number>(rawMonths.length).fill(0);
 
   if (firstAnchorIdx === -1) {
-    // No explicit checkpoints yet: chain forward from the account's starting balance.
-    let running = account.openingBalanceMinorUnits;
-    for (let i = 0; i < rawMonths.length; i += 1) {
-      computedOpenings[i] = running;
-      computedClosings[i] = running + rawMonths[i].netChangeMinorUnits;
-      running = computedClosings[i];
+    const openingIdx = openingYm ? rawMonths.findIndex((m) => m.yearMonth === openingYm) : -1;
+    if (openingIdx !== -1) {
+      // Anchor at the account's starting balance month, then propagate both backward (backfill) and forward.
+      computedOpenings[openingIdx] = account.openingBalanceMinorUnits;
+      computedClosings[openingIdx] =
+        account.openingBalanceMinorUnits + rawMonths[openingIdx].netChangeMinorUnits;
+
+      let nextOpening = computedOpenings[openingIdx];
+      for (let i = openingIdx - 1; i >= 0; i -= 1) {
+        computedClosings[i] = nextOpening;
+        computedOpenings[i] = nextOpening - rawMonths[i].netChangeMinorUnits;
+        nextOpening = computedOpenings[i];
+      }
+
+      let running = computedClosings[openingIdx];
+      for (let i = openingIdx + 1; i < rawMonths.length; i += 1) {
+        computedOpenings[i] = running;
+        computedClosings[i] = running + rawMonths[i].netChangeMinorUnits;
+        running = computedClosings[i];
+      }
+    } else {
+      // No explicit checkpoints or starting date yet: chain forward from the account's starting balance.
+      let running = account.openingBalanceMinorUnits;
+      for (let i = 0; i < rawMonths.length; i += 1) {
+        computedOpenings[i] = running;
+        computedClosings[i] = running + rawMonths[i].netChangeMinorUnits;
+        running = computedClosings[i];
+      }
     }
   } else {
     // Anchor at firstAnchorIdx, then propagate backward to earlier months and forward to later months.

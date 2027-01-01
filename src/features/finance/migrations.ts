@@ -1482,6 +1482,65 @@ async function applyMigrations(db: Db): Promise<void> {
       .collection('scheduled_jobs')
       .createIndex({ jobName: 1 }, { unique: true, name: 'scheduled_jobs_name_unique' });
   });
+
+  await applyMigration(db, '0016-account-opening-balance-date', 16, async () => {
+    await ensureCollection(db, {
+      name: 'accounts',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'normalizedName',
+            'type',
+            'currency',
+            'openingBalanceMinorUnits',
+            'archived',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            institution: { bsonType: 'string', maxLength: 80 },
+            type: {
+              enum: [
+                'checking',
+                'savings',
+                'cash',
+                'credit-card',
+                'gift-card',
+                'investment',
+                'other',
+              ],
+            },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            openingBalanceMinorUnits: { bsonType: ['int', 'long', 'double'] },
+            openingBalanceDate: { bsonType: ['date', 'null'] },
+            creditLimitMinorUnits: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1 },
+            statementClosingDay: {
+              bsonType: ['int', 'long', 'double', 'null'],
+              minimum: 1,
+              maximum: 31,
+            },
+            paymentDueDay: {
+              bsonType: ['int', 'long', 'double', 'null'],
+              minimum: 1,
+              maximum: 31,
+            },
+            archived: { bsonType: 'bool' },
+            recycledAt: { bsonType: ['date', 'null'] },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+  });
 }
 
 const appliedMigrations = new Map<string, Promise<void>>();
