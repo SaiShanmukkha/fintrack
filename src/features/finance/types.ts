@@ -26,8 +26,9 @@ export const transactionTypes = [
   'transfer',
   'refund',
   'loan-payment',
+  'card-payment',
 ] as const;
-export const manualTransactionTypes = ['income', 'expense', 'transfer'] as const;
+export const manualTransactionTypes = ['income', 'expense', 'transfer', 'card-payment'] as const;
 export const recurringTypes = ['income', 'expense'] as const;
 export const recurringCadences = ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] as const;
 export const recurringStatuses = ['active', 'paused'] as const;

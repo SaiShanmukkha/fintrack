@@ -827,7 +827,7 @@ export function parseTransactionInput(input: unknown): CreateTransactionInput {
     typeof value.type !== 'string' ||
     !manualTransactionTypes.includes(value.type as ManualTransactionType)
   ) {
-    throw new InputValidationError('Choose income, expense, or transfer.');
+    throw new InputValidationError('Choose income, expense, transfer, or card payment.');
   }
   const type = value.type as ManualTransactionType;
   const accountId = objectIdText(value.accountId, 'account');
@@ -838,7 +838,7 @@ export function parseTransactionInput(input: unknown): CreateTransactionInput {
     if (destinationAccountId === accountId) {
       throw new InputValidationError('Choose two different accounts for a transfer.');
     }
-  } else {
+  } else if (type !== 'card-payment') {
     categoryId = objectIdText(value.categoryId, 'category');
   }
   const merchantId =

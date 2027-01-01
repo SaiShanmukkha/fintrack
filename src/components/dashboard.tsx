@@ -49,6 +49,7 @@ function dueLabel(date: string) {
 }
 
 function transactionKind(transaction: TransactionRecord) {
+  if (transaction.type === 'card-payment') return 'Card payment';
   if (transaction.type === 'loan-payment') return 'Loan payment';
   if (transaction.type === 'refund') return 'Refund';
   if (transaction.type === 'transfer')
@@ -58,7 +59,12 @@ function transactionKind(transaction: TransactionRecord) {
 
 function transactionAmount(transaction: TransactionRecord) {
   const value = money(transaction.amountMinorUnits, transaction.currency);
-  if (transaction.type === 'income' || transaction.type === 'refund') return `+${value}`;
+  if (
+    transaction.type === 'income' ||
+    transaction.type === 'refund' ||
+    transaction.type === 'card-payment'
+  )
+    return `+${value}`;
   if (transaction.type === 'expense' || transaction.type === 'loan-payment') return `−${value}`;
   return value;
 }

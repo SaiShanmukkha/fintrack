@@ -577,9 +577,11 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                         <small>
                           {transaction.type === 'transfer'
                             ? `${transaction.accountName} → ${transaction.destinationAccountName}`
-                            : transaction.type === 'loan-payment'
-                              ? `${transaction.loanName} | ${transaction.accountName}`
-                              : `${transaction.categoryName} | ${transaction.accountName}`}
+                            : transaction.type === 'card-payment'
+                              ? 'Card payment (cash)'
+                              : transaction.type === 'loan-payment'
+                                ? `${transaction.loanName} | ${transaction.accountName}`
+                                : `${transaction.categoryName} | ${transaction.accountName}`}
                           {transaction.receiptCount > 0 && (
                             <span className="ledger-receipt-pill">
                               <DashboardIcon name="paperclip" size={11} />

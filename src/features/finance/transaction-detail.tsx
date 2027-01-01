@@ -321,7 +321,9 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
             </div>
             <div className="detail-amount-box">
               <strong className={`detail-amount ${transaction.type}`}>
-                {transaction.type === 'income' || transaction.type === 'refund'
+                {transaction.type === 'income' ||
+                transaction.type === 'refund' ||
+                transaction.type === 'card-payment'
                   ? '+'
                   : transaction.type === 'expense' || transaction.type === 'loan-payment'
                     ? '−'

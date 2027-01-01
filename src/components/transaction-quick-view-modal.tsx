@@ -118,7 +118,7 @@ export function TransactionQuickViewModal({
           <div className="tx-modal-body">
             <div className="tx-modal-summary">
               <strong className={`detail-amount ${tx.type}`}>
-                {tx.type === 'income' || tx.type === 'refund'
+                {tx.type === 'income' || tx.type === 'refund' || tx.type === 'card-payment'
                   ? '+'
                   : tx.type === 'expense' || tx.type === 'loan-payment'
                     ? '−'

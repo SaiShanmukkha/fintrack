@@ -17,6 +17,7 @@ function transactionValidator(
   includeMerchantAndIncomeFields = false,
   includeSplitsAndVoidFields = false,
   includeFlagAndTags = false,
+  includeCardPayment = false,
 ): Document {
   const required = [
     'ownerId',
@@ -49,6 +50,7 @@ function transactionValidator(
             'transfer',
             ...(includeRefundFields ? ['refund'] : []),
             ...(includeLoanPaymentFields ? ['loan-payment'] : []),
+            ...(includeCardPayment ? ['card-payment'] : []),
           ],
         },
         ...(includeIdempotencyKey
@@ -1590,6 +1592,13 @@ async function applyMigrations(db: Db): Promise<void> {
         { ownerId: 1, accountId: 1, yearMonth: 1, createdAt: -1 },
         { name: 'statements_owner_account_month_created' },
       );
+  });
+
+  await applyMigration(db, '0018-credit-card-cash-payments', 18, async () => {
+    await ensureCollection(db, {
+      name: 'transactions',
+      validator: transactionValidator(true, true, true, true, 4000, true, true, true, true, true),
+    });
   });
 }
 

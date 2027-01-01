@@ -248,6 +248,7 @@ export function TransactionManagement() {
   const [categoryId, setCategoryId] = useState('');
   const [merchantName, setMerchantName] = useState('');
   const [refundMode, setRefundMode] = useState<'existing' | 'new-gift-card'>('existing');
+  const [cardPaymentMode, setCardPaymentMode] = useState<'account' | 'cash'>('account');
   const [giftCardName, setGiftCardName] = useState('');
   const [giftCardInstitution, setGiftCardInstitution] = useState('');
   const [showIncomeBreakdown, setShowIncomeBreakdown] = useState(false);
@@ -403,8 +404,38 @@ export function TransactionManagement() {
     };
   }, []);
 
+  const creditCardAccounts = activeAccounts.filter((account) => account.type === 'credit-card');
+  const selectedCreditCard = creditCardAccounts.find(
+    (account) => account.id === destinationAccountId,
+  );
+  const cardPaymentSourceAccounts = activeAccounts.filter(
+    (account) =>
+      account.id !== destinationAccountId &&
+      account.type !== 'credit-card' &&
+      (!selectedCreditCard || account.currency === selectedCreditCard.currency),
+  );
+
   function changeType(nextType: ManualTransactionType) {
     setType(nextType);
+    if (nextType === 'card-payment') {
+      const firstCard = creditCardAccounts[0];
+      if (firstCard) {
+        setDestinationAccountId(firstCard.id);
+        const matchingSource = activeAccounts.find(
+          (acc) => acc.type !== 'credit-card' && acc.currency === firstCard.currency,
+        );
+        if (matchingSource) {
+          setSourceAccountId(matchingSource.id);
+          setCardPaymentMode('account');
+        } else {
+          setCardPaymentMode('cash');
+        }
+        if (!descriptionInput.trim()) {
+          setDescriptionInput(`${firstCard.name} statement payment`);
+        }
+      }
+      return;
+    }
     setCategoryId(
       categories.find((category) => !category.archived && category.type === nextType)?.id ?? '',
     );
@@ -695,7 +726,20 @@ export function TransactionManagement() {
       delete payload.giftCardName;
       delete payload.giftCardInstitution;
     } else {
-      payload.type = type;
+      if (type === 'card-payment') {
+        delete payload.categoryId;
+        if (cardPaymentMode === 'account') {
+          payload.type = 'transfer';
+          payload.accountId = sourceAccountId;
+          payload.destinationAccountId = destinationAccountId;
+        } else {
+          payload.type = 'card-payment';
+          payload.accountId = destinationAccountId;
+          delete payload.destinationAccountId;
+        }
+      } else {
+        payload.type = type;
+      }
       if (type === 'transfer') delete payload.categoryId;
       if (type === 'expense') {
         const trimmedMerchant = merchantName.trim();
@@ -1090,8 +1134,39 @@ export function TransactionManagement() {
                     <option value="expense">Expense</option>
                     <option value="income">Income</option>
                     <option value="transfer">Transfer between accounts</option>
+                    <option value="card-payment">Credit card statement payment</option>
                   </select>
                 </label>
+              )}
+              {!isRefunding && type === 'card-payment' && (
+                <div className="form-field form-field-full">
+                  <span>Payment source</span>
+                  <div className="segmented-tabs" role="tablist" aria-label="Card payment source">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={cardPaymentMode === 'account'}
+                      className={`segmented-tab ${cardPaymentMode === 'account' ? 'is-active' : ''}`}
+                      onClick={() => setCardPaymentMode('account')}
+                    >
+                      From existing account (linked in both)
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={cardPaymentMode === 'cash'}
+                      className={`segmented-tab ${cardPaymentMode === 'cash' ? 'is-active' : ''}`}
+                      onClick={() => setCardPaymentMode('cash')}
+                    >
+                      Cash payment (card only)
+                    </button>
+                  </div>
+                  <small className="field-hint">
+                    {cardPaymentMode === 'account'
+                      ? 'Records a linked transfer that deducts from your bank account and reduces your credit card balance in both timelines.'
+                      : 'Credits only the credit card account without deducting from any tracked bank account.'}
+                  </small>
+                </div>
               )}
               {isRefunding && (
                 <div className="form-field form-field-full">
@@ -1118,7 +1193,104 @@ export function TransactionManagement() {
                   </div>
                 </div>
               )}
-              {isRefunding && refundMode === 'new-gift-card' ? (
+              {!isRefunding && type === 'card-payment' ? (
+                <>
+                  <label className="form-field">
+                    <span>
+                      Credit card to pay <b>*</b>
+                    </span>
+                    <select
+                      name="destinationAccountId"
+                      required
+                      value={destinationAccountId}
+                      onChange={(event) => {
+                        const nextCardId = event.target.value;
+                        setDestinationAccountId(nextCardId);
+                        const card = creditCardAccounts.find((c) => c.id === nextCardId);
+                        if (card) {
+                          const matching = activeAccounts.find(
+                            (a) => a.type !== 'credit-card' && a.currency === card.currency,
+                          );
+                          if (matching) setSourceAccountId(matching.id);
+                          if (
+                            !descriptionInput.trim() ||
+                            descriptionInput.endsWith('statement payment')
+                          ) {
+                            setDescriptionInput(`${card.name} statement payment`);
+                          }
+                        }
+                      }}
+                    >
+                      <option value="" disabled>
+                        Select a credit card
+                      </option>
+                      {creditCardAccounts.map((card) => (
+                        <option value={card.id} key={card.id}>
+                          {card.name} · {card.currency}
+                          {card.currentBalanceMinorUnits < 0
+                            ? ` (Owed ${formatMoney(Math.abs(card.currentBalanceMinorUnits), card.currency)})`
+                            : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedCreditCard && selectedCreditCard.currentBalanceMinorUnits < 0 && (
+                      <button
+                        type="button"
+                        className="text-link"
+                        onClick={() =>
+                          setAmountInput(
+                            moneyInputValue(
+                              Math.abs(selectedCreditCard.currentBalanceMinorUnits),
+                              selectedCreditCard.currency,
+                            ),
+                          )
+                        }
+                      >
+                        Fill full balance owed (
+                        {formatMoney(
+                          Math.abs(selectedCreditCard.currentBalanceMinorUnits),
+                          selectedCreditCard.currency,
+                        )}
+                        )
+                      </button>
+                    )}
+                    {creditCardAccounts.length === 0 && (
+                      <small>
+                        Add an active credit card account first to record card payments.
+                      </small>
+                    )}
+                  </label>
+                  {cardPaymentMode === 'account' && (
+                    <label className="form-field">
+                      <span>
+                        Pay from account <b>*</b>
+                      </span>
+                      <select
+                        name="accountId"
+                        required
+                        value={sourceAccountId}
+                        onChange={(event) => setSourceAccountId(event.target.value)}
+                      >
+                        <option value="" disabled>
+                          Select paying account
+                        </option>
+                        {cardPaymentSourceAccounts.map((account) => (
+                          <option value={account.id} key={account.id}>
+                            {account.name} · {account.currency}
+                          </option>
+                        ))}
+                      </select>
+                      {cardPaymentSourceAccounts.length === 0 && (
+                        <small>
+                          No active non-card accounts in{' '}
+                          {selectedCreditCard?.currency ?? 'this currency'}. Switch to Cash payment
+                          above.
+                        </small>
+                      )}
+                    </label>
+                  )}
+                </>
+              ) : isRefunding && refundMode === 'new-gift-card' ? (
                 <>
                   <label className="form-field">
                     <span>
@@ -1219,7 +1391,7 @@ export function TransactionManagement() {
                     </small>
                   )}
                 </label>
-              ) : (
+              ) : type === 'card-payment' ? null : (
                 <label className="form-field">
                   <span>
                     Category <b>*</b>
@@ -1899,6 +2071,11 @@ export function TransactionManagement() {
                           transaction.destinationAccountName
                         )}
                       </>
+                    ) : transaction.type === 'card-payment' ? (
+                      <>
+                        <span className="ledger-account-badge">{transaction.accountName}</span>
+                        <span className="status-pill">Card payment (cash)</span>
+                      </>
                     ) : transaction.type === 'loan-payment' ? (
                       <>
                         {transaction.loanName} |{' '}
@@ -1989,7 +2166,9 @@ export function TransactionManagement() {
                 </time>
                 <div className="ledger-row-end">
                   <strong className={`ledger-amount ${transaction.type}`}>
-                    {transaction.type === 'income' || transaction.type === 'refund'
+                    {transaction.type === 'income' ||
+                    transaction.type === 'refund' ||
+                    transaction.type === 'card-payment'
                       ? '+'
                       : transaction.type === 'expense' || transaction.type === 'loan-payment'
                         ? '-'

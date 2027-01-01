@@ -176,7 +176,7 @@ type PaycheckTemplateDocument = {
 type TransactionDocument = {
   _id: ObjectId;
   ownerId: string;
-  type: 'income' | 'expense' | 'transfer' | 'refund' | 'loan-payment';
+  type: 'income' | 'expense' | 'transfer' | 'refund' | 'loan-payment' | 'card-payment';
   idempotencyKey: string;
   idempotencyFingerprint: string;
   accountId: ObjectId;
@@ -855,7 +855,7 @@ async function hydrateAccountRecords(
               accountId: '$accountId',
               delta: {
                 $cond: [
-                  { $in: ['$type', ['income', 'refund']] },
+                  { $in: ['$type', ['income', 'refund', 'card-payment']] },
                   '$amountMinorUnits',
                   { $multiply: ['$amountMinorUnits', -1] },
                 ],
@@ -973,7 +973,7 @@ export async function getAccountDetail(
                   {
                     $and: [
                       { $eq: ['$accountId', accountId] },
-                      { $in: ['$type', ['income', 'refund']] },
+                      { $in: ['$type', ['income', 'refund', 'card-payment']] },
                     ],
                   },
                   {
@@ -1903,6 +1903,10 @@ export async function createTransaction(
       throw new InputValidationError(
         'Transfers currently require both accounts to use the same currency.',
       );
+    }
+  } else if (input.type === 'card-payment') {
+    if (sourceAccount.type !== 'credit-card') {
+      throw new InputValidationError('Choose an active credit card account for a card payment.');
     }
   } else {
     if (!input.categoryId || !ObjectId.isValid(input.categoryId)) {
@@ -3971,7 +3975,7 @@ export async function getAccountTimeline(
                     {
                       $and: [
                         { $eq: ['$accountId', accObjectId] },
-                        { $in: ['$type', ['income', 'refund']] },
+                        { $in: ['$type', ['income', 'refund', 'card-payment']] },
                       ],
                     },
                     {
