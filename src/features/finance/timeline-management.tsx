@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { DateTimePicker } from '@/components/date-time-picker';
+import { ScrollToTopButton } from '@/components/scroll-to-top-button';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { StatementViewerModal } from '@/components/statement-viewer-modal';
 import { TransactionQuickViewModal } from '@/components/transaction-quick-view-modal';
@@ -1146,6 +1147,8 @@ export function TimelineManagement() {
         onClose={() => setActiveStatement(null)}
         onDelete={deleteStatement}
       />
+
+      <ScrollToTopButton />
     </div>
   );
 }

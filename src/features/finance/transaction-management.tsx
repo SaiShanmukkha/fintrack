@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { DateTimePicker } from '@/components/date-time-picker';
+import { ScrollToTopButton } from '@/components/scroll-to-top-button';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { AutosuggestInput } from '@/components/autosuggest-input';
 import { MarkdownNotesEditor } from '@/components/markdown-notes-editor';
@@ -2019,6 +2020,8 @@ export function TransactionManagement() {
         transactionId={quickViewTxId}
         onClose={() => setQuickViewTxId(null)}
       />
+
+      <ScrollToTopButton />
     </div>
   );
 }
