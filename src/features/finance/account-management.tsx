@@ -401,6 +401,7 @@ export function AccountManagement() {
                 mode="date"
                 name="openingBalanceDate"
                 defaultValue={new Date().toISOString().slice(0, 10)}
+                maxDate={new Date().toISOString().slice(0, 10)}
                 ariaLabel="Balance as of date"
               />
               <small className="field-hint">

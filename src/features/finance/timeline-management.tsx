@@ -61,6 +61,18 @@ function shortMonthLabel(ym: string): string {
   }).format(new Date(Date.UTC(y, m - 1, 1)));
 }
 
+function localTodayDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function localCurrentYearMonth(): string {
+  return localTodayDate().slice(0, 7);
+}
+
 function previousYearMonth(ym: string): string {
   const [y, m] = ym.split('-').map(Number);
   const prev = new Date(Date.UTC(y, m - 2, 1));
@@ -407,6 +419,7 @@ export function TimelineManagement() {
               <input
                 type="month"
                 required
+                max={localCurrentYearMonth()}
                 value={newMonth}
                 onChange={(e) => setNewMonth(e.target.value)}
               />
@@ -414,8 +427,11 @@ export function TimelineManagement() {
             <div className="form-field">
               <span>Start date &amp; time (optional)</span>
               <DateTimePicker
+                key={`add-anchor-${newMonth}`}
                 mode="datetime"
                 name="anchorDateTime"
+                defaultValue={`${newMonth}-01T00:00`}
+                maxDate={localTodayDate()}
                 placeholder="Select start date & time"
                 ariaLabel="Start date and time"
               />
@@ -886,9 +902,11 @@ export function TimelineManagement() {
                             <div className="form-field">
                               <span>Start date &amp; time (optional)</span>
                               <DateTimePicker
+                                key={`anchor-${node.yearMonth}-${node.anchorDateTime ?? ''}`}
                                 mode="datetime"
                                 name="anchorDateTime"
-                                defaultValue={node.anchorDateTime ?? ''}
+                                defaultValue={node.anchorDateTime || `${node.yearMonth}-01T00:00`}
+                                maxDate={localTodayDate()}
                                 placeholder="Select start date & time"
                                 ariaLabel="Start date and time"
                               />

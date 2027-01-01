@@ -736,6 +736,16 @@ export function parseMonthReconciliationInput(input: unknown): UpsertMonthReconc
     typeof value.anchorDateTime === 'string' && value.anchorDateTime.trim()
       ? value.anchorDateTime.trim().slice(0, 40)
       : null;
+  if (anchorDateTime) {
+    const parsedAnchor = new Date(anchorDateTime);
+    if (Number.isNaN(parsedAnchor.getTime())) {
+      throw new InputValidationError('Choose a valid start date and time.');
+    }
+    const maxAllowedMs = Date.now() + 86_400_000;
+    if (parsedAnchor.getTime() > maxAllowedMs) {
+      throw new InputValidationError('Start date and time cannot be in the future.');
+    }
+  }
   const notes = typeof value.notes === 'string' ? value.notes.trim().slice(0, 500) : '';
   return {
     accountId,

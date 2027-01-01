@@ -469,6 +469,7 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                     mode="date"
                     name="openingBalanceDate"
                     defaultValue={account.openingBalanceDate ?? ''}
+                    maxDate={new Date().toISOString().slice(0, 10)}
                     ariaLabel="Balance as of date"
                   />
                   <small className="field-hint">
