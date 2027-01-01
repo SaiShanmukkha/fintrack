@@ -693,6 +693,7 @@ export function TimelineManagement() {
             {timeline.months.map((node, index) => {
               const statements = node.statements ?? [];
               const flaggedItems = node.flaggedItems ?? [];
+              const transferItems = node.transferItems ?? [];
               const isExpanded = expandedMonth === node.yearMonth;
               const hasOpeningGap =
                 node.openingGapMinorUnits !== null && node.openingGapMinorUnits !== 0;
@@ -870,6 +871,43 @@ export function TimelineManagement() {
                             ))}
                           </div>
                         )}
+                      </div>
+                    )}
+
+                    {/* Transfers & Credit Card Statement Payments in this Month */}
+                    {transferItems.length > 0 && (
+                      <div className="timeline-flagged-section">
+                        <span className="timeline-flagged-label">
+                          Transfers &amp; card payments ({transferItems.length})
+                        </span>
+                        <div className="timeline-flagged-list">
+                          {transferItems.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              className="timeline-flagged-chip"
+                              onClick={() => setQuickViewTxId(item.id)}
+                              title="Open payment / transfer details"
+                            >
+                              <span className="status-pill">
+                                {item.type === 'card-payment'
+                                  ? 'Cash payment'
+                                  : item.direction === 'in'
+                                    ? `From ${item.counterpartyName ?? 'account'}`
+                                    : `To ${item.counterpartyName ?? 'account'}`}
+                              </span>
+                              <span className="timeline-flagged-desc">{item.description}</span>
+                              <strong
+                                className={
+                                  item.direction === 'in' ? 'timeline-kpi-ok' : 'timeline-kpi-gap'
+                                }
+                              >
+                                {item.direction === 'in' ? '+' : '−'}
+                                {formatMoney(item.amountMinorUnits, currency)}
+                              </strong>
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
 

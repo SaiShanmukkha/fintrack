@@ -50,6 +50,7 @@ import {
   type RecurringScheduleRecord,
   type RecurringStatus,
   type SuggestionsPayload,
+  type TimelineTransferItem,
   type TransactionAuditAction,
   type TransactionAuditChange,
   type TransactionAuditEntry,
@@ -3947,121 +3948,147 @@ export async function getAccountTimeline(
   });
   if (!accountDoc) return null;
 
-  const [hydratedList, monthlyAgg, reconDocs, flaggedDocs, statementDocs] = await Promise.all([
-    hydrateAccountRecords(db, ownerId, [accountDoc]),
-    transactionCollection(db)
-      .aggregate<{
-        _id: string;
-        inflowMinorUnits: number;
-        outflowMinorUnits: number;
-        transactionCount: number;
-      }>([
-        {
-          $match: {
+  const [hydratedList, monthlyAgg, reconDocs, flaggedDocs, transferDocs, statementDocs] =
+    await Promise.all([
+      hydrateAccountRecords(db, ownerId, [accountDoc]),
+      transactionCollection(db)
+        .aggregate<{
+          _id: string;
+          inflowMinorUnits: number;
+          outflowMinorUnits: number;
+          transactionCount: number;
+        }>([
+          {
+            $match: {
+              ownerId,
+              $and: [
+                { $or: [{ accountId: accObjectId }, { destinationAccountId: accObjectId }] },
+                notVoidedTransactionFilter,
+              ],
+            },
+          },
+          {
+            $project: {
+              yearMonth: { $dateToString: { format: '%Y-%m', date: '$transactionDate' } },
+              inflow: {
+                $cond: [
+                  {
+                    $or: [
+                      {
+                        $and: [
+                          { $eq: ['$accountId', accObjectId] },
+                          { $in: ['$type', ['income', 'refund', 'card-payment']] },
+                        ],
+                      },
+                      {
+                        $and: [
+                          { $eq: ['$destinationAccountId', accObjectId] },
+                          { $eq: ['$type', 'transfer'] },
+                        ],
+                      },
+                    ],
+                  },
+                  '$amountMinorUnits',
+                  0,
+                ],
+              },
+              outflow: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ['$accountId', accObjectId] },
+                      { $in: ['$type', ['expense', 'transfer', 'loan-payment']] },
+                    ],
+                  },
+                  '$amountMinorUnits',
+                  0,
+                ],
+              },
+            },
+          },
+          {
+            $group: {
+              _id: '$yearMonth',
+              inflowMinorUnits: { $sum: '$inflow' },
+              outflowMinorUnits: { $sum: '$outflow' },
+              transactionCount: { $sum: 1 },
+            },
+          },
+          { $sort: { _id: 1 } },
+        ])
+        .toArray(),
+      reconciliationCollection(db)
+        .find({ ownerId, accountId: accObjectId })
+        .sort({ yearMonth: 1 })
+        .toArray(),
+      transactionCollection(db)
+        .find(
+          {
             ownerId,
+            flag: { $type: 'string' },
             $and: [
               { $or: [{ accountId: accObjectId }, { destinationAccountId: accObjectId }] },
               notVoidedTransactionFilter,
             ],
           },
-        },
-        {
-          $project: {
-            yearMonth: { $dateToString: { format: '%Y-%m', date: '$transactionDate' } },
-            inflow: {
-              $cond: [
-                {
-                  $or: [
-                    {
-                      $and: [
-                        { $eq: ['$accountId', accObjectId] },
-                        { $in: ['$type', ['income', 'refund', 'card-payment']] },
-                      ],
-                    },
-                    {
-                      $and: [
-                        { $eq: ['$destinationAccountId', accObjectId] },
-                        { $eq: ['$type', 'transfer'] },
-                      ],
-                    },
-                  ],
-                },
-                '$amountMinorUnits',
-                0,
-              ],
-            },
-            outflow: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ['$accountId', accObjectId] },
-                    { $in: ['$type', ['expense', 'transfer', 'loan-payment']] },
-                  ],
-                },
-                '$amountMinorUnits',
-                0,
-              ],
+          {
+            projection: {
+              _id: 1,
+              description: 1,
+              amountMinorUnits: 1,
+              type: 1,
+              transactionDate: 1,
+              flag: 1,
+              notes: 1,
             },
           },
-        },
-        {
-          $group: {
-            _id: '$yearMonth',
-            inflowMinorUnits: { $sum: '$inflow' },
-            outflowMinorUnits: { $sum: '$outflow' },
-            transactionCount: { $sum: 1 },
+        )
+        .sort({ transactionDate: -1 })
+        .limit(120)
+        .toArray(),
+      transactionCollection(db)
+        .find(
+          {
+            ownerId,
+            type: { $in: ['transfer', 'card-payment'] },
+            $and: [
+              { $or: [{ accountId: accObjectId }, { destinationAccountId: accObjectId }] },
+              notVoidedTransactionFilter,
+            ],
           },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .toArray(),
-    reconciliationCollection(db)
-      .find({ ownerId, accountId: accObjectId })
-      .sort({ yearMonth: 1 })
-      .toArray(),
-    transactionCollection(db)
-      .find(
-        {
-          ownerId,
-          flag: { $type: 'string' },
-          $and: [
-            { $or: [{ accountId: accObjectId }, { destinationAccountId: accObjectId }] },
-            notVoidedTransactionFilter,
-          ],
-        },
-        {
-          projection: {
-            _id: 1,
-            description: 1,
-            amountMinorUnits: 1,
-            type: 1,
-            transactionDate: 1,
-            flag: 1,
-            notes: 1,
+          {
+            projection: {
+              _id: 1,
+              type: 1,
+              accountId: 1,
+              destinationAccountId: 1,
+              amountMinorUnits: 1,
+              description: 1,
+              transactionDate: 1,
+            },
           },
-        },
-      )
-      .sort({ transactionDate: -1 })
-      .limit(120)
-      .toArray(),
-    db
-      .collection<{
-        _id: ObjectId;
-        ownerId: string;
-        accountId: ObjectId;
-        yearMonth: string;
-        storageKey: string;
-        fileName: string;
-        contentType: string;
-        sizeBytes: number;
-        uploadedBy: string;
-        createdAt: Date;
-        schemaVersion: 1;
-      }>('account_month_statements')
-      .find({ ownerId, accountId: accObjectId })
-      .sort({ createdAt: -1 })
-      .toArray(),
-  ]);
+        )
+        .sort({ transactionDate: -1 })
+        .limit(160)
+        .toArray(),
+      db
+        .collection<{
+          _id: ObjectId;
+          ownerId: string;
+          accountId: ObjectId;
+          yearMonth: string;
+          storageKey: string;
+          fileName: string;
+          contentType: string;
+          sizeBytes: number;
+          uploadedBy: string;
+          createdAt: Date;
+          schemaVersion: 1;
+        }>('account_month_statements')
+        .find({ ownerId, accountId: accObjectId })
+        .sort({ createdAt: -1 })
+        .toArray(),
+    ]);
 
   const statementsByMonth = new Map<string, AccountMonthStatementRecord[]>();
   for (const s of statementDocs) {
@@ -4110,6 +4137,53 @@ export async function getAccountTimeline(
     }
   }
 
+  const counterpartyIds = [
+    ...new Set(
+      transferDocs
+        .map((doc) => {
+          if (doc.type !== 'transfer') return null;
+          const otherId = doc.accountId.equals(accObjectId)
+            ? doc.destinationAccountId
+            : doc.accountId;
+          return otherId ? otherId.toHexString() : null;
+        })
+        .filter((id): id is string => id !== null),
+    ),
+  ].map((id) => new ObjectId(id));
+
+  const counterpartyAccounts =
+    counterpartyIds.length > 0
+      ? await accountCollection(db)
+          .find({ _id: { $in: counterpartyIds }, ownerId }, { projection: { _id: 1, name: 1 } })
+          .toArray()
+      : [];
+  const counterpartyNameById = new Map(
+    counterpartyAccounts.map((acc) => [acc._id.toHexString(), acc.name]),
+  );
+
+  const transfersByMonth = new Map<string, TimelineTransferItem[]>();
+  for (const doc of transferDocs) {
+    const ym = doc.transactionDate.toISOString().slice(0, 7);
+    const list = transfersByMonth.get(ym) ?? [];
+    if (list.length < 15) {
+      const isOut = doc.type === 'transfer' && doc.accountId.equals(accObjectId);
+      const otherId =
+        doc.type === 'transfer' ? (isOut ? doc.destinationAccountId : doc.accountId) : null;
+      list.push({
+        id: doc._id.toHexString(),
+        description: doc.description,
+        amountMinorUnits: doc.amountMinorUnits,
+        direction: isOut ? 'out' : 'in',
+        type: doc.type === 'card-payment' ? 'card-payment' : 'transfer',
+        counterpartyName: otherId
+          ? (counterpartyNameById.get(otherId.toHexString()) ?? null)
+          : null,
+        transactionDate: doc.transactionDate.toISOString().slice(0, 10),
+      });
+      transfersByMonth.set(ym, list);
+    }
+  }
+
   const now = new Date();
   const todayYearMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
 
@@ -4121,6 +4195,7 @@ export async function getAccountTimeline(
       outflowMinorUnits: row.outflowMinorUnits,
       transactionCount: row.transactionCount,
       flaggedItems: flaggedByMonth.get(row._id) ?? [],
+      transferItems: transfersByMonth.get(row._id) ?? [],
     })),
     reconDocs.map((doc) => ({
       yearMonth: doc.yearMonth,
@@ -4285,14 +4360,18 @@ export async function upsertAccountMonthReconciliation(
   if (!account) {
     throw new InputValidationError('Choose a valid account.');
   }
-  const expectedOpeningMinorUnits =
+  const rawOpening =
     input.expectedOpening !== null && input.expectedOpening !== undefined
       ? parseMoneyInput(input.expectedOpening, account.currency)
       : null;
-  const expectedClosingMinorUnits =
+  const rawClosing =
     input.expectedClosing !== null && input.expectedClosing !== undefined
       ? parseMoneyInput(input.expectedClosing, account.currency)
       : null;
+  const expectedOpeningMinorUnits =
+    rawOpening !== null && account.type === 'credit-card' ? -Math.abs(rawOpening) : rawOpening;
+  const expectedClosingMinorUnits =
+    rawClosing !== null && account.type === 'credit-card' ? -Math.abs(rawClosing) : rawClosing;
 
   const now = new Date();
   const markedDoneAt = input.status === 'done' ? now : null;

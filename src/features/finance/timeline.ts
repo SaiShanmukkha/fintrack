@@ -6,6 +6,7 @@ import type {
   TimelineFlaggedItem,
   TimelineMonthNode,
   TimelineMonthStatus,
+  TimelineTransferItem,
 } from './types';
 
 export type MonthLedgerActivity = {
@@ -14,6 +15,7 @@ export type MonthLedgerActivity = {
   outflowMinorUnits: number;
   transactionCount: number;
   flaggedItems?: TimelineFlaggedItem[];
+  transferItems?: TimelineTransferItem[];
 };
 
 export type MonthReconciliationInput = {
@@ -113,6 +115,7 @@ export function buildAccountTimeline(
       netChangeMinorUnits: inflow - outflow,
       transactionCount: act?.transactionCount ?? 0,
       flaggedItems: act?.flaggedItems ?? [],
+      transferItems: act?.transferItems ?? [],
       status: rec?.status ?? ('open' as TimelineMonthStatus),
       expectedOpeningMinorUnits: rec?.expectedOpeningMinorUnits ?? null,
       expectedClosingMinorUnits: rec?.expectedClosingMinorUnits ?? null,
@@ -271,6 +274,7 @@ export function buildAccountTimeline(
       closingGapMinorUnits,
       matchesNextMonth,
       flaggedItems: m.flaggedItems,
+      transferItems: m.transferItems,
       statements: statementsByMonth.get(m.yearMonth) ?? [],
       anchorDateTime: m.anchorDateTime,
       notes: m.notes,

@@ -220,6 +220,16 @@ export type TimelineFlaggedItem = {
   hasNotes: boolean;
 };
 
+export type TimelineTransferItem = {
+  id: string;
+  description: string;
+  amountMinorUnits: number;
+  direction: 'in' | 'out';
+  type: 'transfer' | 'card-payment';
+  counterpartyName: string | null;
+  transactionDate: string;
+};
+
 export type TimelineMonthNode = {
   yearMonth: string;
   label: string;
@@ -239,6 +249,7 @@ export type TimelineMonthNode = {
   closingGapMinorUnits: number | null;
   matchesNextMonth: boolean;
   flaggedItems: TimelineFlaggedItem[];
+  transferItems?: TimelineTransferItem[];
   statements: AccountMonthStatementRecord[];
   anchorDateTime: string | null;
   notes: string;
