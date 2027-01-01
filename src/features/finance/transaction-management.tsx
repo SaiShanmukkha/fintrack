@@ -228,6 +228,14 @@ function initialFiltersFromUrl(): FilterDraft {
   };
 }
 
+function defaultDateForFilters(filters: FilterDraft): string {
+  const todayStr = localDateString(new Date());
+  if (filters.from && (todayStr < filters.from || (filters.to && todayStr > filters.to))) {
+    return filters.from;
+  }
+  return todayStr;
+}
+
 export function TransactionManagement() {
   const router = useRouter();
   const canManage = useCanManageFinance();
@@ -391,12 +399,7 @@ export function TransactionManagement() {
           )
             ? activeFilters.accountId
             : firstActiveAccountId;
-        const todayStr = localDateString(new Date());
-        const defaultEntryDate =
-          activeFilters.from &&
-          (todayStr < activeFilters.from || (activeFilters.to && todayStr > activeFilters.to))
-            ? activeFilters.from
-            : todayStr;
+        const defaultEntryDate = defaultDateForFilters(activeFilters);
         setSourceAccountId(preferredAccountId);
         setCsvAccountId(preferredAccountId);
         setCsvExpenseCategoryId(firstExpenseCatId);
@@ -961,7 +964,7 @@ export function TransactionManagement() {
                   setShowCsvImport(false);
                   setAmountInput('');
                   setDescriptionInput('');
-                  setTransactionDate(localDateString(new Date()));
+                  setTransactionDate(defaultDateForFilters(activeFilters));
                   setTransactionTime(localTimeString(new Date()));
                 }
                 setShowForm((open) => !open);

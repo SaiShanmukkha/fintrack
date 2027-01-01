@@ -243,6 +243,42 @@ export function DateTimePicker({
     if (mode === 'date') setOpen(false);
   }
 
+  function commitYearMonth(nextYear: number, nextMonth: number) {
+    let clampedYear = nextYear;
+    let clampedMonth = nextMonth;
+    if (maxParts) {
+      if (
+        clampedYear > maxParts.year ||
+        (clampedYear === maxParts.year && clampedMonth > maxParts.month)
+      ) {
+        clampedYear = maxParts.year;
+        clampedMonth = maxParts.month;
+      }
+    }
+    setViewYear(clampedYear);
+    setViewMonth(clampedMonth);
+
+    // Immediately update the selected value when navigating months/years so changing
+    // Month or Year in the dropdown is never lost if the user clicks Save right away.
+    const daysInNext = new Date(clampedYear, clampedMonth + 1, 0).getDate();
+    let nextDay = Math.min(parsed?.day ?? 1, daysInNext);
+    if (maxParts && clampedYear === maxParts.year && clampedMonth === maxParts.month) {
+      nextDay = Math.min(nextDay, maxParts.day);
+    }
+    commit(
+      formatOutput(
+        {
+          year: clampedYear,
+          month: clampedMonth,
+          day: nextDay,
+          hour: parsed ? parsed.hour : 0,
+          minute: parsed ? parsed.minute : 0,
+        },
+        mode,
+      ),
+    );
+  }
+
   function shiftMonth(delta: number) {
     const next = new Date(viewYear, viewMonth + delta, 1);
     if (maxParts && delta > 0) {
@@ -253,8 +289,7 @@ export function DateTimePicker({
         return;
       }
     }
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
+    commitYearMonth(next.getFullYear(), next.getMonth());
   }
 
   const calendarCells = useMemo(() => {
@@ -351,7 +386,7 @@ export function DateTimePicker({
                 <select
                   aria-label="Month"
                   value={viewMonth}
-                  onChange={(e) => setViewMonth(Number(e.target.value))}
+                  onChange={(e) => commitYearMonth(viewYear, Number(e.target.value))}
                 >
                   {MONTHS.map((label, idx) => {
                     const monthDisabled =
@@ -366,13 +401,7 @@ export function DateTimePicker({
                 <select
                   aria-label="Year"
                   value={viewYear}
-                  onChange={(e) => {
-                    const nextYear = Number(e.target.value);
-                    setViewYear(nextYear);
-                    if (maxParts && nextYear === maxParts.year && viewMonth > maxParts.month) {
-                      setViewMonth(maxParts.month);
-                    }
-                  }}
+                  onChange={(e) => commitYearMonth(Number(e.target.value), viewMonth)}
                 >
                   {yearOptions.map((y) => (
                     <option key={y} value={y}>
