@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.10.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.9.0...fintrack-v0.10.0) (2027-01-01)
+
+
+### Features
+
+* per-account reconciliation timeline, backfill & CSV tools, scheduler, statements, and UI/UX polish ([#38](https://github.com/SaiShanmukkha/fintrack/issues/38)) ([180d4f8](https://github.com/SaiShanmukkha/fintrack/commit/180d4f88e4fd8aae505821f1e384a6e9d18446ff))
+
 ## [0.9.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.8.1...fintrack-v0.9.0) (2026-12-12)
 
 
