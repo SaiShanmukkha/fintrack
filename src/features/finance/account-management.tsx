@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { formatMoney } from '@/lib/format-money';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { useCanManageFinance } from '@/components/auth-controls';
+import { AutosuggestInput } from '@/components/autosuggest-input';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useToast } from '@/components/toast-provider';
 import { accountTypes, type AccountRecord, type AccountType } from './types';
@@ -14,6 +15,7 @@ const typeLabels: Record<AccountType, string> = {
   savings: 'Savings',
   cash: 'Cash',
   'credit-card': 'Credit card',
+  'gift-card': 'Gift card',
   investment: 'Investment',
   other: 'Other',
 };
@@ -31,16 +33,24 @@ export function AccountManagement() {
   const [recycledCount, setRecycledCount] = useState(0);
   const [view, setView] = useState<'active' | 'recycle-bin'>('active');
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [currency, setCurrency] = useState('USD');
+  const [selectedType, setSelectedType] = useState<AccountType>('checking');
+  const [institutionSuggestions, setInstitutionSuggestions] = useState<string[]>([]);
   const [pendingAction, setPendingAction] = useState<PendingAccountAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   const loadAccounts = useCallback(async () => {
-    setIsLoading(true);
+    if (hasLoaded) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
     try {
       const url =
         view === 'recycle-bin'
@@ -57,19 +67,41 @@ export function AccountManagement() {
         setRecycledCount(body.recycledCount);
       }
       setError('');
+      setHasLoaded(true);
     } catch (loadError) {
       const message = loadError instanceof Error ? loadError.message : 'Could not load accounts.';
       setError(message);
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
-  }, [showArchived, view]);
+  }, [hasLoaded, showArchived, view]);
 
   useEffect(() => {
     // Load owner-scoped accounts after the page mounts or the selected view changes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadAccounts();
   }, [loadAccounts]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSuggestions() {
+      try {
+        const response = await fetch('/api/suggestions', { cache: 'no-store' });
+        if (!response.ok) return;
+        const body = (await response.json()) as { institutions?: string[] };
+        if (!cancelled && Array.isArray(body.institutions)) {
+          setInstitutionSuggestions(body.institutions);
+        }
+      } catch {
+        // Suggestions are optional.
+      }
+    }
+    void loadSuggestions();
+    return () => {
+      cancelled = true;
+    };
+  }, [accounts.length]);
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -92,6 +124,7 @@ export function AccountManagement() {
       toast.success(message);
       formElement.reset();
       setCurrency('USD');
+      setSelectedType('checking');
       setView('active');
       await loadAccounts();
     } catch (saveError) {
@@ -260,19 +293,24 @@ export function AccountManagement() {
               />
             </label>
             <label className="form-field">
-              <span>Bank or institution</span>
-              <input
+              <span>Bank, company, or issuer</span>
+              <AutosuggestInput
                 name="institution"
                 maxLength={80}
-                placeholder="e.g. Northstar Bank"
-                autoComplete="organization"
+                placeholder="e.g. Chase, Walmart, Amazon"
+                suggestions={institutionSuggestions}
               />
             </label>
             <label className="form-field">
               <span>
                 Account type <b>*</b>
               </span>
-              <select name="type" required defaultValue="checking">
+              <select
+                name="type"
+                required
+                value={selectedType}
+                onChange={(event) => setSelectedType(event.target.value as AccountType)}
+              >
                 {accountTypes.map((type) => (
                   <option value={type} key={type}>
                     {typeLabels[type]}
@@ -280,6 +318,42 @@ export function AccountManagement() {
                 ))}
               </select>
             </label>
+            {selectedType === 'credit-card' && (
+              <>
+                <label className="form-field">
+                  <span>Credit limit (optional)</span>
+                  <div className="amount-input">
+                    <span>{currency}</span>
+                    <input
+                      name="creditLimit"
+                      inputMode="decimal"
+                      pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
+                      placeholder="5000.00"
+                    />
+                  </div>
+                </label>
+                <label className="form-field">
+                  <span>Statement closing day (1-31)</span>
+                  <input
+                    name="statementClosingDay"
+                    type="number"
+                    min={1}
+                    max={31}
+                    placeholder="e.g. 20"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Payment due day (1-31)</span>
+                  <input
+                    name="paymentDueDay"
+                    type="number"
+                    min={1}
+                    max={31}
+                    placeholder="e.g. 15"
+                  />
+                </label>
+              </>
+            )}
             <label className="form-field">
               <span>
                 Currency <b>*</b>
@@ -383,7 +457,7 @@ export function AccountManagement() {
           </div>
         </div>
 
-        {isLoading ? (
+        {isLoading && !hasLoaded ? (
           <div className="empty-state panel">
             <span className="loading-orbit" />
             <strong>Loading your accounts</strong>
@@ -413,7 +487,7 @@ export function AccountManagement() {
             )}
           </div>
         ) : (
-          <div className="account-card-grid">
+          <div className={`account-card-grid ${isRefreshing ? 'is-refreshing' : ''}`}>
             {accounts.map((account) => (
               <article
                 className={`account-card ${account.archived ? 'is-archived' : ''} ${account.recycledAt ? 'is-recycled' : ''}`}
@@ -428,13 +502,22 @@ export function AccountManagement() {
                       size={19}
                     />
                   </span>
-                  <Link
-                    className="account-inspect-link"
-                    href={`/accounts/${account.id}`}
-                    aria-label={`View details for ${account.name}`}
-                  >
-                    Details ›
-                  </Link>
+                  <div className="account-card-top-links">
+                    <Link
+                      className="account-inspect-link"
+                      href={`/timeline?accountId=${account.id}`}
+                      aria-label={`View timeline for ${account.name}`}
+                    >
+                      Timeline
+                    </Link>
+                    <Link
+                      className="account-inspect-link"
+                      href={`/accounts/${account.id}`}
+                      aria-label={`View details for ${account.name}`}
+                    >
+                      Details ›
+                    </Link>
+                  </div>
                 </div>
                 <Link className="account-card-link" href={`/accounts/${account.id}`}>
                   <p className="account-type-label">
@@ -457,6 +540,53 @@ export function AccountManagement() {
                       {formatMoney(account.currentBalanceMinorUnits, account.currency)}
                     </strong>
                   </div>
+                  {account.type === 'credit-card' && account.creditLimitMinorUnits !== null && (
+                    <div className="card-utilization-meta">
+                      <div className="card-utilization-row">
+                        <span>
+                          Utilization{' '}
+                          {Math.min(
+                            999,
+                            Math.round(
+                              (Math.max(0, -account.currentBalanceMinorUnits) /
+                                account.creditLimitMinorUnits) *
+                                1000,
+                            ) / 10,
+                          ).toFixed(1)}
+                          %
+                        </span>
+                        <span>
+                          Limit {formatMoney(account.creditLimitMinorUnits, account.currency)}
+                          {account.paymentDueDay ? ` · Due day ${account.paymentDueDay}` : ''}
+                        </span>
+                      </div>
+                      <div className="budget-progress-track" aria-hidden="true">
+                        <div
+                          className={`budget-progress-fill ${
+                            Math.max(0, -account.currentBalanceMinorUnits) /
+                              account.creditLimitMinorUnits >
+                            0.7
+                              ? 'over'
+                              : Math.max(0, -account.currentBalanceMinorUnits) /
+                                    account.creditLimitMinorUnits >
+                                  0.3
+                                ? 'warn'
+                                : 'ok'
+                          }`}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (Math.max(0, -account.currentBalanceMinorUnits) /
+                                  account.creditLimitMinorUnits) *
+                                  100,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </Link>
                 {canManage && (
                   <div className="account-card-footer-actions">
@@ -490,6 +620,12 @@ export function AccountManagement() {
                         <button
                           className="account-footer-btn"
                           type="button"
+                          disabled={!account.archived && account.currentBalanceMinorUnits !== 0}
+                          title={
+                            !account.archived && account.currentBalanceMinorUnits !== 0
+                              ? 'Only accounts with a zero balance can be archived'
+                              : undefined
+                          }
                           onClick={() => setPendingAction({ kind: 'archive', account })}
                         >
                           {account.archived ? 'Restore account' : 'Archive account'}
@@ -497,6 +633,16 @@ export function AccountManagement() {
                         <button
                           className="account-footer-btn is-danger"
                           type="button"
+                          disabled={
+                            account.transactionCount > 0 || account.currentBalanceMinorUnits !== 0
+                          }
+                          title={
+                            account.transactionCount > 0
+                              ? 'Accounts with transactions cannot be deleted — archive once balance is zero'
+                              : account.currentBalanceMinorUnits !== 0
+                                ? 'Zero out the balance before moving to the recycle bin'
+                                : `Move ${account.name} to recycle bin`
+                          }
                           aria-label={`Move ${account.name} to recycle bin`}
                           onClick={() => setPendingAction({ kind: 'recycle', account })}
                         >

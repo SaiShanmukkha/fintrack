@@ -21,6 +21,7 @@ const typeLabels: Record<AccountType, string> = {
   savings: 'Savings',
   cash: 'Cash',
   'credit-card': 'Credit card',
+  'gift-card': 'Gift card',
   investment: 'Investment',
   other: 'Other',
 };
@@ -260,6 +261,13 @@ export function AccountDetail({ accountId }: { accountId: string }) {
               <div className="detail-actions">
                 {!account.recycledAt ? (
                   <>
+                    <Link
+                      href={`/timeline?accountId=${account.id}`}
+                      className="filter-button detail-action-button"
+                    >
+                      <DashboardIcon name="history" size={14} />
+                      Timeline
+                    </Link>
                     <button
                       type="button"
                       className="filter-button detail-action-button"
@@ -271,6 +279,12 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                     <button
                       type="button"
                       className="filter-button detail-action-button"
+                      disabled={!account.archived && account.currentBalanceMinorUnits !== 0}
+                      title={
+                        !account.archived && account.currentBalanceMinorUnits !== 0
+                          ? 'Only accounts with a zero balance can be archived'
+                          : undefined
+                      }
                       onClick={() =>
                         setPendingAction({ kind: 'archive', nextArchived: !account.archived })
                       }
@@ -280,6 +294,16 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                     <button
                       type="button"
                       className="filter-button detail-action-danger"
+                      disabled={
+                        account.transactionCount > 0 || account.currentBalanceMinorUnits !== 0
+                      }
+                      title={
+                        account.transactionCount > 0
+                          ? 'Accounts with transactions cannot be deleted — archive once balance is zero'
+                          : account.currentBalanceMinorUnits !== 0
+                            ? 'Zero out the balance before moving to the recycle bin'
+                            : 'Move to recycle bin'
+                      }
                       onClick={() => setPendingAction({ kind: 'recycle' })}
                     >
                       <DashboardIcon name="trash" size={14} />

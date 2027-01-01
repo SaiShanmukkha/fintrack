@@ -50,7 +50,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         : jsonResponse({ error: 'Account not found.' }, 404);
     }
 
-    if (body.name !== undefined || body.institution !== undefined || body.type !== undefined) {
+    if (
+      body.name !== undefined ||
+      body.institution !== undefined ||
+      body.type !== undefined ||
+      body.creditLimitMinorUnits !== undefined ||
+      body.statementClosingDay !== undefined ||
+      body.paymentDueDay !== undefined
+    ) {
       const patch = parseUpdateAccountInput(body);
       const account = await updateAccount(principal.subject, id, patch);
       return account
