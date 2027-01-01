@@ -556,6 +556,8 @@ export function TimelineManagement() {
           {/* Animated Vertical Timeline */}
           <ol className="timeline-track" aria-label="Monthly balance timeline">
             {timeline.months.map((node, index) => {
+              const statements = node.statements ?? [];
+              const flaggedItems = node.flaggedItems ?? [];
               const isExpanded = expandedMonth === node.yearMonth;
               const hasOpeningGap =
                 node.openingGapMinorUnits !== null && node.openingGapMinorUnits !== 0;
@@ -603,11 +605,8 @@ export function TimelineManagement() {
                             {node.transactionCount}{' '}
                             {node.transactionCount === 1 ? 'entry' : 'entries'}
                           </span>
-                          {node.flaggedItems.length > 0 && (
-                            <span className="status-pill warn">
-                              {node.flaggedItems.length}{' '}
-                              {node.flaggedItems.length === 1 ? 'marked' : 'marked'}
-                            </span>
+                          {flaggedItems.length > 0 && (
+                            <span className="status-pill warn">{flaggedItems.length} marked</span>
                           )}
                         </div>
                         {node.anchorDateTime && (
@@ -691,11 +690,11 @@ export function TimelineManagement() {
                     </div>
 
                     {/* Monthly Statements (Optional PDF, Image, CSV, TXT) */}
-                    {(node.statements.length > 0 || (canManage && statementStorageConfigured)) && (
+                    {(statements.length > 0 || (canManage && statementStorageConfigured)) && (
                       <div className="timeline-statements-section">
                         <div className="timeline-statements-head">
                           <span className="timeline-flagged-label">
-                            Statements ({node.statements.length})
+                            Statements ({statements.length})
                           </span>
                           {canManage && statementStorageConfigured && (
                             <label className="filter-button timeline-statement-upload">
@@ -718,9 +717,9 @@ export function TimelineManagement() {
                             </label>
                           )}
                         </div>
-                        {node.statements.length > 0 && (
+                        {statements.length > 0 && (
                           <div className="timeline-flagged-list">
-                            {node.statements.map((stmt) => (
+                            {statements.map((stmt) => (
                               <button
                                 key={stmt.id}
                                 type="button"
@@ -740,11 +739,11 @@ export function TimelineManagement() {
                     )}
 
                     {/* Flagged / Marked Transactions in this Month */}
-                    {node.flaggedItems.length > 0 && (
+                    {flaggedItems.length > 0 && (
                       <div className="timeline-flagged-section">
                         <span className="timeline-flagged-label">Marked transactions</span>
                         <div className="timeline-flagged-list">
-                          {node.flaggedItems.map((item) => (
+                          {flaggedItems.map((item) => (
                             <button
                               key={item.id}
                               type="button"
