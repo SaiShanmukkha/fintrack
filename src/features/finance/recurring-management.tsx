@@ -70,9 +70,9 @@ export function RecurringManagement() {
   const loadData = useCallback(async () => {
     try {
       const [scheduleResponse, accountResponse, categoryResponse] = await Promise.all([
-        fetch('/api/recurring'),
-        fetch('/api/accounts'),
-        fetch('/api/categories'),
+        fetch('/api/recurring', { cache: 'no-store' }),
+        fetch('/api/accounts', { cache: 'no-store' }),
+        fetch('/api/categories', { cache: 'no-store' }),
       ]);
       const [scheduleBody, accountBody, categoryBody] = await Promise.all([
         scheduleResponse.json(),

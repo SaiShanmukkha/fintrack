@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
@@ -71,6 +72,7 @@ type PendingAction =
   | { kind: 'delete-receipt'; receipt: TransactionReceiptRecord };
 
 export function TransactionDetail({ transactionId }: { transactionId: string }) {
+  const router = useRouter();
   const canManage = useCanManageFinance();
   const toast = useToast();
   const [detail, setDetail] = useState<TransactionDetailRecord | null>(null);
@@ -166,6 +168,7 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
       setDetail(body as TransactionDetailRecord);
       setShowVoidDialog(false);
       toast.success('Transaction voided.');
+      router.refresh();
     } catch (voidError) {
       const message =
         voidError instanceof Error ? voidError.message : 'Could not void transaction.';
@@ -191,6 +194,7 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
         setDetail(body as TransactionDetailRecord);
         setShowEdit(false);
         toast.success('Transaction updated and recorded in the change ledger.');
+        router.refresh();
       } else {
         const response = await fetch(
           `/api/transactions/${transactionId}/receipts/${pendingAction.receipt.id}`,

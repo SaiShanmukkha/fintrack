@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { DateTimePicker } from '@/components/date-time-picker';
 import { ScrollToTopButton } from '@/components/scroll-to-top-button';
@@ -228,6 +229,7 @@ function initialFiltersFromUrl(): FilterDraft {
 }
 
 export function TransactionManagement() {
+  const router = useRouter();
   const canManage = useCanManageFinance();
   const toast = useToast();
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
@@ -317,7 +319,9 @@ export function TransactionManagement() {
       if (activeFilters.from) params.set('from', activeFilters.from);
       if (activeFilters.to) params.set('to', activeFilters.to);
       try {
-        const response = await fetch(`/api/transactions?${params.toString()}`);
+        const response = await fetch(`/api/transactions?${params.toString()}`, {
+          cache: 'no-store',
+        });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error ?? 'Could not load transactions.');
         setTransactions(body.transactions as TransactionRecord[]);
@@ -351,10 +355,10 @@ export function TransactionManagement() {
       try {
         const [accountResponse, categoryResponse, suggestionsResponse, templateResponse] =
           await Promise.all([
-            fetch('/api/accounts'),
-            fetch('/api/categories'),
-            fetch('/api/suggestions'),
-            fetch('/api/paycheck-templates'),
+            fetch('/api/accounts', { cache: 'no-store' }),
+            fetch('/api/categories', { cache: 'no-store' }),
+            fetch('/api/suggestions', { cache: 'no-store' }),
+            fetch('/api/paycheck-templates', { cache: 'no-store' }),
           ]);
         const [accountBody, categoryBody, suggestionsBody, templateBody] = await Promise.all([
           accountResponse.json(),
@@ -644,7 +648,20 @@ export function TransactionManagement() {
       toast.success(summary);
       setCsvRows([]);
       setShowCsvImport(false);
-      await loadTransactions(1);
+      setPage(1);
+      const [accountResponse, suggestionsResponse] = await Promise.all([
+        fetch('/api/accounts', { cache: 'no-store' }),
+        fetch('/api/suggestions', { cache: 'no-store' }),
+        loadTransactions(1),
+      ]);
+      if (accountResponse.ok) {
+        const accountBody = await accountResponse.json();
+        setAccounts(accountBody.accounts as AccountRecord[]);
+      }
+      if (suggestionsResponse.ok) {
+        setSuggestions((await suggestionsResponse.json()) as SuggestionsPayload);
+      }
+      router.refresh();
     } catch (importError) {
       const message = importError instanceof Error ? importError.message : 'CSV import failed.';
       setError(message);
@@ -780,8 +797,8 @@ export function TransactionManagement() {
       formElement.reset();
       setPage(1);
       const [accountResponse, suggestionsResponse] = await Promise.all([
-        fetch('/api/accounts'),
-        fetch('/api/suggestions'),
+        fetch('/api/accounts', { cache: 'no-store' }),
+        fetch('/api/suggestions', { cache: 'no-store' }),
         loadTransactions(1),
       ]);
       const accountBody = await accountResponse.json();
@@ -789,6 +806,7 @@ export function TransactionManagement() {
       if (suggestionsResponse.ok) {
         setSuggestions((await suggestionsResponse.json()) as SuggestionsPayload);
       }
+      router.refresh();
     } catch (saveError) {
       const message =
         saveError instanceof Error ? saveError.message : 'Could not save transaction.';

@@ -87,8 +87,8 @@ export function LoanManagement() {
   const loadData = useCallback(async () => {
     try {
       const [loanResponse, accountResponse] = await Promise.all([
-        fetch('/api/loans'),
-        fetch('/api/accounts'),
+        fetch('/api/loans', { cache: 'no-store' }),
+        fetch('/api/accounts', { cache: 'no-store' }),
       ]);
       const [loanBody, accountBody] = await Promise.all([
         loanResponse.json(),
@@ -163,7 +163,7 @@ export function LoanManagement() {
     setExpandedLoanId(loan.id);
     if (payments[loan.id]) return;
     try {
-      const response = await fetch(`/api/loans/${loan.id}/payments`);
+      const response = await fetch(`/api/loans/${loan.id}/payments`, { cache: 'no-store' });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not load payment history.');
       setPayments((current) => ({ ...current, [loan.id]: body.payments as TransactionRecord[] }));

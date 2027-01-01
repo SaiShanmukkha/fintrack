@@ -106,11 +106,12 @@ export function Dashboard({ initialData }: { initialData?: DashboardData } = {})
   const firstName = session?.user.name?.trim().split(/\s+/)[0];
 
   useEffect(() => {
-    if (initialData) return;
     const controller = new AbortController();
 
     async function loadDashboard() {
-      setIsLoading(true);
+      if (!initialData) {
+        setIsLoading(true);
+      }
       setError('');
       try {
         const response = await fetch('/api/dashboard', {
@@ -123,7 +124,7 @@ export function Dashboard({ initialData }: { initialData?: DashboardData } = {})
         }
         setData(result as DashboardData);
       } catch (loadError) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !initialData) {
           setError(
             loadError instanceof Error && loadError.message
               ? loadError.message
