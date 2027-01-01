@@ -1,7 +1,13 @@
-import { Dashboard } from '@/components/dashboard';
+import { Dashboard, type DashboardData } from '@/components/dashboard';
 import { PageLoading } from '@/components/page-loading';
 import { PublicHome } from '@/components/public-home';
 import { isFinanceAuthConfigured } from '@/auth-config';
+import { getFinancialReport } from '@/features/finance/reports';
+import {
+  listAccounts,
+  listRecurringSchedules,
+  listTransactions,
+} from '@/features/finance/repository';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
@@ -56,7 +62,30 @@ async function AuthenticatedHome() {
     session.user.roles.some((role) => role === 'fintrack-admin' || role === 'fintrack-viewer') &&
     typeof session.user.sessionIssuedAt === 'number' &&
     !(await isIdentitySessionRevoked(session.user.id, session.user.sessionIssuedAt))
-  )
-    return <Dashboard />;
+  ) {
+    let initialData: DashboardData | undefined;
+    try {
+      const ownerId = session.user.id;
+      const [report, accounts, ledger, schedules] = await Promise.all([
+        getFinancialReport(ownerId, 'this-month'),
+        listAccounts(ownerId),
+        listTransactions(ownerId, { page: 1, pageSize: 5 }),
+        listRecurringSchedules(ownerId),
+      ]);
+      const upcomingSchedules = schedules
+        .filter((schedule) => schedule.status === 'active')
+        .sort((left, right) => left.nextDueDate.localeCompare(right.nextDueDate))
+        .slice(0, 3);
+      initialData = {
+        report,
+        accountCount: accounts.length,
+        recentTransactions: ledger.transactions,
+        upcomingSchedules,
+      };
+    } catch {
+      initialData = undefined;
+    }
+    return <Dashboard initialData={initialData} />;
+  }
   return <PublicHome />;
 }

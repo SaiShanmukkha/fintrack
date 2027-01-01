@@ -10,6 +10,7 @@ export function BrandMark() {
         width={128}
         height={128}
         sizes="39px"
+        loading="eager"
         unoptimized
       />
     </span>

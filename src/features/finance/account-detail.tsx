@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useToast } from '@/components/toast-provider';
@@ -21,6 +22,7 @@ const typeLabels: Record<AccountType, string> = {
   savings: 'Savings',
   cash: 'Cash',
   'credit-card': 'Credit card',
+  'gift-card': 'Gift card',
   investment: 'Investment',
   other: 'Other',
 };
@@ -30,7 +32,24 @@ type PendingAction =
   | { kind: 'recycle' }
   | { kind: 'restore-bin' }
   | { kind: 'permanent-delete' }
-  | { kind: 'edit'; payload: { name: string; institution: string; type: AccountType } };
+  | {
+      kind: 'edit';
+      payload: {
+        name: string;
+        institution: string;
+        type: AccountType;
+        openingBalance?: string;
+        openingBalanceDate?: string | null;
+      };
+    };
+
+function formatEditableAmount(minorUnits: number, currency: string): string {
+  const digits =
+    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  const divisor = 10 ** digits;
+  return (minorUnits / divisor).toFixed(digits);
+}
 
 export function AccountDetail({ accountId }: { accountId: string }) {
   const router = useRouter();
@@ -100,7 +119,18 @@ export function AccountDetail({ accountId }: { accountId: string }) {
     const name = String(form.get('name') ?? '').trim();
     const institution = String(form.get('institution') ?? '').trim();
     const type = String(form.get('type') ?? 'checking') as AccountType;
-    setPendingAction({ kind: 'edit', payload: { name, institution, type } });
+    const openingBalance = String(form.get('openingBalance') ?? '').trim();
+    const openingBalanceDateRaw = String(form.get('openingBalanceDate') ?? '').trim();
+    setPendingAction({
+      kind: 'edit',
+      payload: {
+        name,
+        institution,
+        type,
+        ...(openingBalance ? { openingBalance } : {}),
+        openingBalanceDate: openingBalanceDateRaw || null,
+      },
+    });
   }
 
   async function executePendingAction() {
@@ -260,6 +290,13 @@ export function AccountDetail({ accountId }: { accountId: string }) {
               <div className="detail-actions">
                 {!account.recycledAt ? (
                   <>
+                    <Link
+                      href={`/timeline?accountId=${account.id}`}
+                      className="filter-button detail-action-button"
+                    >
+                      <DashboardIcon name="history" size={14} />
+                      Timeline
+                    </Link>
                     <button
                       type="button"
                       className="filter-button detail-action-button"
@@ -271,6 +308,12 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                     <button
                       type="button"
                       className="filter-button detail-action-button"
+                      disabled={!account.archived && account.currentBalanceMinorUnits !== 0}
+                      title={
+                        !account.archived && account.currentBalanceMinorUnits !== 0
+                          ? 'Only accounts with a zero balance can be archived'
+                          : undefined
+                      }
                       onClick={() =>
                         setPendingAction({ kind: 'archive', nextArchived: !account.archived })
                       }
@@ -280,6 +323,16 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                     <button
                       type="button"
                       className="filter-button detail-action-danger"
+                      disabled={
+                        account.transactionCount > 0 || account.currentBalanceMinorUnits !== 0
+                      }
+                      title={
+                        account.transactionCount > 0
+                          ? 'Accounts with transactions cannot be deleted — archive once balance is zero'
+                          : account.currentBalanceMinorUnits !== 0
+                            ? 'Zero out the balance before moving to the recycle bin'
+                            : 'Move to recycle bin'
+                      }
                       onClick={() => setPendingAction({ kind: 'recycle' })}
                     >
                       <DashboardIcon name="trash" size={14} />
@@ -342,7 +395,10 @@ export function AccountDetail({ accountId }: { accountId: string }) {
               <strong>{formatMoney(account.currentBalanceMinorUnits, account.currency)}</strong>
             </article>
             <article className="panel account-detail-metric">
-              <small>Opening balance</small>
+              <small>
+                Starting balance
+                {account.openingBalanceDate ? ` · as of ${account.openingBalanceDate}` : ''}
+              </small>
               <strong>{formatMoney(account.openingBalanceMinorUnits, account.currency)}</strong>
             </article>
             <article className="panel account-detail-metric">
@@ -364,7 +420,10 @@ export function AccountDetail({ accountId }: { accountId: string }) {
               <div className="panel-heading">
                 <div>
                   <h2 id="edit-account-title">Edit account details</h2>
-                  <p>Currency and starting balance stay fixed to preserve ledger integrity.</p>
+                  <p>
+                    Currency stays fixed. You can update the starting balance and its &ldquo;as
+                    of&rdquo; date anytime as you backfill earlier months.
+                  </p>
                 </div>
               </div>
               <form className="finance-form" onSubmit={submitEditForm}>
@@ -390,6 +449,34 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                     ))}
                   </select>
                 </label>
+                <label className="form-field">
+                  <span>Starting balance ({account.currency})</span>
+                  <input
+                    name="openingBalance"
+                    inputMode="decimal"
+                    pattern="-?[0-9]+(\.[0-9]{1,4})?"
+                    defaultValue={formatEditableAmount(
+                      account.type === 'credit-card'
+                        ? Math.abs(account.openingBalanceMinorUnits)
+                        : account.openingBalanceMinorUnits,
+                      account.currency,
+                    )}
+                  />
+                </label>
+                <div className="form-field">
+                  <span>Balance as of date</span>
+                  <DateTimePicker
+                    mode="date"
+                    name="openingBalanceDate"
+                    defaultValue={account.openingBalanceDate ?? ''}
+                    maxDate={new Date().toISOString().slice(0, 10)}
+                    ariaLabel="Balance as of date"
+                  />
+                  <small className="field-hint">
+                    Leave blank to include all transactions in current balance, or set a date so
+                    only transactions on/after it change current balance.
+                  </small>
+                </div>
                 <div className="form-actions">
                   <span>Changes apply immediately across your ledger and reports.</span>
                   <button className="primary-button" type="submit">
@@ -490,9 +577,11 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                         <small>
                           {transaction.type === 'transfer'
                             ? `${transaction.accountName} → ${transaction.destinationAccountName}`
-                            : transaction.type === 'loan-payment'
-                              ? `${transaction.loanName} | ${transaction.accountName}`
-                              : `${transaction.categoryName} | ${transaction.accountName}`}
+                            : transaction.type === 'card-payment'
+                              ? 'Card payment (cash)'
+                              : transaction.type === 'loan-payment'
+                                ? `${transaction.loanName} | ${transaction.accountName}`
+                                : `${transaction.categoryName} | ${transaction.accountName}`}
                           {transaction.receiptCount > 0 && (
                             <span className="ledger-receipt-pill">
                               <DashboardIcon name="paperclip" size={11} />

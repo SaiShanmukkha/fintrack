@@ -521,6 +521,9 @@ describe('finance repositories against MongoDB', () => {
       totalInterestPaidMinorUnits: 225,
       status: 'paid-off',
     });
+    await expect(setAccountArchived(ownerId, account.id, true)).rejects.toThrow(
+      'Only accounts with a zero balance can be archived',
+    );
     expect(await setAccountArchived(ownerId, creditCard.id, true)).toBe(true);
     expect(await setAccountArchived(ownerId, euroAccount.id, true)).toBe(true);
     await createTransaction(
@@ -551,19 +554,28 @@ describe('finance repositories against MongoDB', () => {
       { accountId: account.id, destinationAccountId: savings.id, amountMinorUnits: 10000 },
     ]);
     expect(await listAccounts(`${ownerId}-other`)).toEqual([]);
-    expect(await setAccountArchived(ownerId, account.id, true)).toBe(true);
-    expect(await listAccounts(ownerId)).toHaveLength(1);
+    await expect(setAccountArchived(ownerId, account.id, true)).rejects.toThrow(
+      'Only accounts with a zero balance can be archived',
+    );
+
+    const zeroBalanceAccount = await createAccount(ownerId, {
+      name: 'Zero balance checking',
+      institution: 'Test bank',
+      type: 'checking',
+      currency: 'USD',
+      openingBalanceMinorUnits: 0,
+    });
+    expect(await setAccountArchived(ownerId, zeroBalanceAccount.id, true)).toBe(true);
     expect(
-      (await listAccounts(ownerId, true)).find((item) => item.id === account.id),
+      (await listAccounts(ownerId, true)).find((item) => item.id === zeroBalanceAccount.id),
     ).toMatchObject({
       archived: true,
-      currentBalanceMinorUnits: 104550,
+      currentBalanceMinorUnits: 0,
     });
-    expect(await setAccountArchived(ownerId, account.id, false)).toBe(true);
-    expect(await listAccounts(ownerId)).toHaveLength(2);
+    expect(await setAccountArchived(ownerId, zeroBalanceAccount.id, false)).toBe(true);
 
-    // Account recycle bin rules: cannot delete directly, cannot permanently delete with transactions,
-    // CAN permanently delete an empty account once moved to recycle bin.
+    // Account recycle bin rules: cannot delete directly, cannot recycle with transactions,
+    // CAN permanently delete an empty zero-balance account once moved to recycle bin.
     const emptyDisposable = await createAccount(ownerId, {
       name: 'Temporary empty account',
       institution: 'Test bank',
@@ -578,16 +590,16 @@ describe('finance repositories against MongoDB', () => {
     expect((await listRecycledAccounts(ownerId)).map((item) => item.id)).toContain(
       emptyDisposable.id,
     );
+    expect(await restoreAccountFromRecycleBin(ownerId, emptyDisposable.id)).toBe(true);
+    expect(await moveAccountToRecycleBin(ownerId, emptyDisposable.id)).toBe(true);
     expect(await permanentlyDeleteRecycledAccount(ownerId, emptyDisposable.id)).toBe(true);
 
-    expect(await moveAccountToRecycleBin(ownerId, savings.id)).toBe(true);
-    await expect(permanentlyDeleteRecycledAccount(ownerId, savings.id)).rejects.toThrow(
-      'cannot be permanently deleted',
+    await expect(moveAccountToRecycleBin(ownerId, savings.id)).rejects.toThrow(
+      'Accounts with transactions or recurring schedules cannot be deleted',
     );
     const savingsDetail = await getAccountDetail(ownerId, savings.id);
-    expect(savingsDetail?.account.recycledAt).not.toBeNull();
+    expect(savingsDetail?.account.recycledAt).toBeNull();
     expect(savingsDetail?.transactionCount).toBeGreaterThan(0);
-    expect(await restoreAccountFromRecycleBin(ownerId, savings.id)).toBe(true);
 
     // Transaction detail + edit + change ledger audit trail
     const updatedGroceries = await updateTransaction(

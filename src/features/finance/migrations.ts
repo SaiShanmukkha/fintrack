@@ -14,6 +14,10 @@ function transactionValidator(
   includeLoanPaymentFields = false,
   notesMaxLength = 500,
   includeUpdatedAt = false,
+  includeMerchantAndIncomeFields = false,
+  includeSplitsAndVoidFields = false,
+  includeFlagAndTags = false,
+  includeCardPayment = false,
 ): Document {
   const required = [
     'ownerId',
@@ -46,6 +50,7 @@ function transactionValidator(
             'transfer',
             ...(includeRefundFields ? ['refund'] : []),
             ...(includeLoanPaymentFields ? ['loan-payment'] : []),
+            ...(includeCardPayment ? ['card-payment'] : []),
           ],
         },
         ...(includeIdempotencyKey
@@ -83,6 +88,66 @@ function transactionValidator(
         transactionDate: { bsonType: 'date' },
         createdAt: { bsonType: 'date' },
         ...(includeUpdatedAt ? { updatedAt: { bsonType: ['date', 'null'] } } : {}),
+        ...(includeMerchantAndIncomeFields
+          ? {
+              merchantId: { bsonType: ['objectId', 'null'] },
+              grossAmountMinorUnits: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1 },
+              incomeDeductions: {
+                bsonType: ['array', 'null'],
+                maxItems: 50,
+                items: {
+                  bsonType: 'object',
+                  required: ['label', 'normalizedLabel', 'kind', 'payer', 'amountMinorUnits'],
+                  properties: {
+                    label: { bsonType: 'string', minLength: 1, maxLength: 80 },
+                    normalizedLabel: { bsonType: 'string', minLength: 1, maxLength: 80 },
+                    kind: { enum: ['tax', 'benefit', 'other'] },
+                    payer: { enum: ['employee', 'employer'] },
+                    amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+                  },
+                },
+              },
+            }
+          : {}),
+        ...(includeSplitsAndVoidFields
+          ? {
+              voidedAt: { bsonType: ['date', 'null'] },
+              voidReason: { bsonType: ['string', 'null'], maxLength: 240 },
+              splits: {
+                bsonType: ['array', 'null'],
+                maxItems: 20,
+                items: {
+                  bsonType: 'object',
+                  required: ['categoryId', 'amountMinorUnits'],
+                  properties: {
+                    categoryId: { bsonType: 'objectId' },
+                    amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+                    note: { bsonType: ['string', 'null'], maxLength: 120 },
+                  },
+                },
+              },
+            }
+          : {}),
+        ...(includeFlagAndTags
+          ? {
+              flag: {
+                enum: [
+                  'flagged',
+                  'needs-review',
+                  'reconciled',
+                  'tax-deductible',
+                  'reimbursable',
+                  'disputed',
+                  null,
+                ],
+              },
+              tags: {
+                bsonType: ['array', 'null'],
+                maxItems: 10,
+                items: { bsonType: 'string', minLength: 1, maxLength: 32 },
+              },
+            }
+          : {}),
         schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
       },
     },
@@ -908,6 +973,631 @@ async function applyMigrations(db: Db): Promise<void> {
         { ownerId: 1, transactionId: 1, createdAt: -1 },
         { name: 'audit_logs_owner_transaction_created' },
       );
+  });
+
+  await applyMigration(
+    db,
+    '0011-gift-cards-merchants-income-breakdowns-and-recycle-bin',
+    11,
+    async () => {
+      await ensureCollection(db, {
+        name: 'accounts',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            required: [
+              'ownerId',
+              'name',
+              'normalizedName',
+              'type',
+              'currency',
+              'openingBalanceMinorUnits',
+              'archived',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
+            properties: {
+              ownerId: { bsonType: 'string', minLength: 1 },
+              name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              institution: { bsonType: 'string', maxLength: 80 },
+              type: {
+                enum: [
+                  'checking',
+                  'savings',
+                  'cash',
+                  'credit-card',
+                  'gift-card',
+                  'investment',
+                  'other',
+                ],
+              },
+              currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+              openingBalanceMinorUnits: { bsonType: ['int', 'long', 'double'] },
+              archived: { bsonType: 'bool' },
+              recycledAt: { bsonType: ['date', 'null'] },
+              createdAt: { bsonType: 'date' },
+              updatedAt: { bsonType: 'date' },
+              schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+            },
+          },
+        },
+      });
+
+      await ensureCollection(db, {
+        name: 'categories',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            required: [
+              'ownerId',
+              'name',
+              'normalizedName',
+              'type',
+              'icon',
+              'color',
+              'isDefault',
+              'archived',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
+            properties: {
+              ownerId: { bsonType: 'string', minLength: 1 },
+              name: { bsonType: 'string', minLength: 1, maxLength: 48 },
+              normalizedName: { bsonType: 'string', minLength: 1, maxLength: 48 },
+              type: { enum: ['income', 'expense'] },
+              icon: { bsonType: 'string', maxLength: 24 },
+              color: { bsonType: 'string', maxLength: 16 },
+              isDefault: { bsonType: 'bool' },
+              defaultKey: { bsonType: 'string' },
+              archived: { bsonType: 'bool' },
+              recycledAt: { bsonType: ['date', 'null'] },
+              createdAt: { bsonType: 'date' },
+              updatedAt: { bsonType: 'date' },
+              schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+            },
+          },
+        },
+      });
+      await db
+        .collection('categories')
+        .createIndex(
+          { ownerId: 1, recycledAt: 1, type: 1, name: 1 },
+          { name: 'categories_owner_recycled_type_name' },
+        );
+
+      await ensureCollection(db, {
+        name: 'merchants',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            required: [
+              'ownerId',
+              'name',
+              'normalizedName',
+              'isDefault',
+              'archived',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
+            properties: {
+              ownerId: { bsonType: 'string', minLength: 1 },
+              name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              isDefault: { bsonType: 'bool' },
+              defaultKey: { bsonType: 'string' },
+              archived: { bsonType: 'bool' },
+              recycledAt: { bsonType: ['date', 'null'] },
+              createdAt: { bsonType: 'date' },
+              updatedAt: { bsonType: 'date' },
+              schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+            },
+          },
+        },
+      });
+      await db
+        .collection('merchants')
+        .createIndex(
+          { ownerId: 1, normalizedName: 1 },
+          { unique: true, name: 'merchants_owner_name_unique' },
+        );
+      await db
+        .collection('merchants')
+        .createIndex({ ownerId: 1, archived: 1, name: 1 }, { name: 'merchants_owner_active_name' });
+      await db
+        .collection('merchants')
+        .createIndex(
+          { ownerId: 1, recycledAt: 1, updatedAt: -1 },
+          { name: 'merchants_owner_recycled_updated' },
+        );
+      await db.collection('merchants').createIndex(
+        { ownerId: 1, defaultKey: 1 },
+        {
+          unique: true,
+          name: 'merchants_owner_default_key_unique',
+          partialFilterExpression: { defaultKey: { $type: 'string' } },
+        },
+      );
+
+      await ensureCollection(db, {
+        name: 'transactions',
+        validator: transactionValidator(true, true, true, true, 4000, true, true),
+      });
+      await db
+        .collection('transactions')
+        .createIndex(
+          { ownerId: 1, merchantId: 1, transactionDate: -1 },
+          { name: 'transactions_owner_merchant_date' },
+        );
+    },
+  );
+
+  await applyMigration(
+    db,
+    '0012-budgets-paycheck-templates-splits-voids-and-card-details',
+    12,
+    async () => {
+      await ensureCollection(db, {
+        name: 'accounts',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            required: [
+              'ownerId',
+              'name',
+              'normalizedName',
+              'type',
+              'currency',
+              'openingBalanceMinorUnits',
+              'archived',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
+            properties: {
+              ownerId: { bsonType: 'string', minLength: 1 },
+              name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              institution: { bsonType: 'string', maxLength: 80 },
+              type: {
+                enum: [
+                  'checking',
+                  'savings',
+                  'cash',
+                  'credit-card',
+                  'gift-card',
+                  'investment',
+                  'other',
+                ],
+              },
+              currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+              openingBalanceMinorUnits: { bsonType: ['int', 'long', 'double'] },
+              creditLimitMinorUnits: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1 },
+              statementClosingDay: {
+                bsonType: ['int', 'long', 'double', 'null'],
+                minimum: 1,
+                maximum: 31,
+              },
+              paymentDueDay: {
+                bsonType: ['int', 'long', 'double', 'null'],
+                minimum: 1,
+                maximum: 31,
+              },
+              archived: { bsonType: 'bool' },
+              recycledAt: { bsonType: ['date', 'null'] },
+              createdAt: { bsonType: 'date' },
+              updatedAt: { bsonType: 'date' },
+              schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+            },
+          },
+        },
+      });
+
+      await ensureCollection(db, {
+        name: 'transactions',
+        validator: transactionValidator(true, true, true, true, 4000, true, true, true),
+      });
+
+      await ensureCollection(db, {
+        name: 'transaction_audit_logs',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            required: [
+              'ownerId',
+              'transactionId',
+              'action',
+              'actorId',
+              'actorName',
+              'summary',
+              'changes',
+              'createdAt',
+              'schemaVersion',
+            ],
+            properties: {
+              ownerId: { bsonType: 'string', minLength: 1 },
+              transactionId: { bsonType: 'objectId' },
+              action: {
+                enum: [
+                  'created',
+                  'updated',
+                  'voided',
+                  'refund_recorded',
+                  'receipt_added',
+                  'receipt_removed',
+                ],
+              },
+              actorId: { bsonType: 'string', minLength: 1, maxLength: 256 },
+              actorName: { bsonType: 'string', minLength: 1, maxLength: 120 },
+              summary: { bsonType: 'string', minLength: 1, maxLength: 240 },
+              changes: {
+                bsonType: 'array',
+                items: {
+                  bsonType: 'object',
+                  required: ['field', 'before', 'after'],
+                  properties: {
+                    field: { bsonType: 'string', minLength: 1, maxLength: 60 },
+                    before: { bsonType: ['string', 'null'], maxLength: 4000 },
+                    after: { bsonType: ['string', 'null'], maxLength: 4000 },
+                  },
+                },
+              },
+              createdAt: { bsonType: 'date' },
+              schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+            },
+          },
+        },
+      });
+
+      await ensureCollection(db, {
+        name: 'budgets',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            required: [
+              'ownerId',
+              'categoryId',
+              'currency',
+              'monthlyLimitMinorUnits',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
+            properties: {
+              ownerId: { bsonType: 'string', minLength: 1 },
+              categoryId: { bsonType: 'objectId' },
+              currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+              monthlyLimitMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+              createdAt: { bsonType: 'date' },
+              updatedAt: { bsonType: 'date' },
+              schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+            },
+          },
+        },
+      });
+      await db
+        .collection('budgets')
+        .createIndex(
+          { ownerId: 1, categoryId: 1, currency: 1 },
+          { unique: true, name: 'budgets_owner_category_currency_unique' },
+        );
+
+      await ensureCollection(db, {
+        name: 'paycheck_templates',
+        validator: {
+          $jsonSchema: {
+            bsonType: 'object',
+            required: [
+              'ownerId',
+              'name',
+              'normalizedName',
+              'accountId',
+              'categoryId',
+              'currency',
+              'netAmountMinorUnits',
+              'description',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
+            properties: {
+              ownerId: { bsonType: 'string', minLength: 1 },
+              name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+              accountId: { bsonType: 'objectId' },
+              categoryId: { bsonType: 'objectId' },
+              currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+              netAmountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+              grossAmountMinorUnits: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1 },
+              incomeDeductions: {
+                bsonType: ['array', 'null'],
+                maxItems: 50,
+                items: {
+                  bsonType: 'object',
+                  required: ['label', 'normalizedLabel', 'kind', 'payer', 'amountMinorUnits'],
+                  properties: {
+                    label: { bsonType: 'string', minLength: 1, maxLength: 80 },
+                    normalizedLabel: { bsonType: 'string', minLength: 1, maxLength: 80 },
+                    kind: { enum: ['tax', 'benefit', 'other'] },
+                    payer: { enum: ['employee', 'employer'] },
+                    amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+                  },
+                },
+              },
+              description: { bsonType: 'string', minLength: 1, maxLength: 120 },
+              createdAt: { bsonType: 'date' },
+              updatedAt: { bsonType: 'date' },
+              schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+            },
+          },
+        },
+      });
+      await db
+        .collection('paycheck_templates')
+        .createIndex(
+          { ownerId: 1, normalizedName: 1 },
+          { unique: true, name: 'paycheck_templates_owner_name_unique' },
+        );
+    },
+  );
+
+  await applyMigration(db, '0013-account-timeline-reconciliations', 13, async () => {
+    await ensureCollection(db, {
+      name: 'account_month_reconciliations',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'accountId',
+            'yearMonth',
+            'status',
+            'notes',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            accountId: { bsonType: 'objectId' },
+            yearMonth: { bsonType: 'string', pattern: '^\\d{4}-\\d{2}$' },
+            status: { enum: ['open', 'done'] },
+            expectedOpeningMinorUnits: { bsonType: ['int', 'long', 'double', 'null'] },
+            expectedClosingMinorUnits: { bsonType: ['int', 'long', 'double', 'null'] },
+            anchorDateTime: { bsonType: ['string', 'null'], maxLength: 40 },
+            notes: { bsonType: 'string', maxLength: 500 },
+            markedDoneAt: { bsonType: ['date', 'null'] },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+    await db
+      .collection('account_month_reconciliations')
+      .createIndex(
+        { ownerId: 1, accountId: 1, yearMonth: 1 },
+        { unique: true, name: 'reconciliations_owner_account_month_unique' },
+      );
+  });
+
+  await applyMigration(db, '0014-transaction-flags-and-tags', 14, async () => {
+    await ensureCollection(db, {
+      name: 'transactions',
+      validator: transactionValidator(true, true, true, true, 4000, true, true, true, true),
+    });
+    await db
+      .collection('transactions')
+      .createIndex(
+        { ownerId: 1, flag: 1, transactionDate: -1 },
+        { name: 'transactions_owner_flag_date' },
+      );
+  });
+
+  await applyMigration(db, '0015-scheduler-and-recurring-autopost', 15, async () => {
+    await ensureCollection(db, {
+      name: 'recurring_schedules',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'type',
+            'accountId',
+            'categoryId',
+            'amountMinorUnits',
+            'currency',
+            'cadence',
+            'startDate',
+            'nextDueDate',
+            'lastPaidDate',
+            'anchorDay',
+            'anchorMonth',
+            'status',
+            'idempotencyKey',
+            'idempotencyFingerprint',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            type: { enum: ['income', 'expense'] },
+            accountId: { bsonType: 'objectId' },
+            categoryId: { bsonType: 'objectId' },
+            amountMinorUnits: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            cadence: { enum: ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] },
+            startDate: { bsonType: 'date' },
+            nextDueDate: { bsonType: 'date' },
+            lastPaidDate: { bsonType: ['date', 'null'] },
+            anchorDay: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 31 },
+            anchorMonth: { bsonType: ['int', 'long', 'double'], minimum: 0, maximum: 11 },
+            status: { enum: ['active', 'paused'] },
+            autoPost: { bsonType: 'bool' },
+            idempotencyKey: { bsonType: 'string', minLength: 36, maxLength: 36 },
+            idempotencyFingerprint: { bsonType: 'string', minLength: 64, maxLength: 64 },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+
+    await db
+      .collection('recurring_schedules')
+      .createIndex(
+        { status: 1, autoPost: 1, nextDueDate: 1 },
+        { name: 'recurring_schedules_autopost_due' },
+      );
+
+    await ensureCollection(db, {
+      name: 'scheduled_jobs',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: ['jobName', 'updatedAt'],
+          properties: {
+            jobName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            lockedUntil: { bsonType: ['date', 'null'] },
+            lockedBy: { bsonType: ['string', 'null'], maxLength: 120 },
+            lastRunAt: { bsonType: ['date', 'null'] },
+            lastStatus: { enum: ['ok', 'error', null] },
+            lastDurationMs: { bsonType: ['int', 'long', 'double', 'null'], minimum: 0 },
+            lastSummary: { bsonType: ['string', 'null'], maxLength: 500 },
+            lastError: { bsonType: ['string', 'null'], maxLength: 500 },
+            updatedAt: { bsonType: 'date' },
+          },
+        },
+      },
+    });
+
+    await db
+      .collection('scheduled_jobs')
+      .createIndex({ jobName: 1 }, { unique: true, name: 'scheduled_jobs_name_unique' });
+  });
+
+  await applyMigration(db, '0016-account-opening-balance-date', 16, async () => {
+    await ensureCollection(db, {
+      name: 'accounts',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'name',
+            'normalizedName',
+            'type',
+            'currency',
+            'openingBalanceMinorUnits',
+            'archived',
+            'createdAt',
+            'updatedAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            name: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            normalizedName: { bsonType: 'string', minLength: 1, maxLength: 80 },
+            institution: { bsonType: 'string', maxLength: 80 },
+            type: {
+              enum: [
+                'checking',
+                'savings',
+                'cash',
+                'credit-card',
+                'gift-card',
+                'investment',
+                'other',
+              ],
+            },
+            currency: { bsonType: 'string', pattern: '^[A-Z]{3}$' },
+            openingBalanceMinorUnits: { bsonType: ['int', 'long', 'double'] },
+            openingBalanceDate: { bsonType: ['date', 'null'] },
+            creditLimitMinorUnits: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1 },
+            statementClosingDay: {
+              bsonType: ['int', 'long', 'double', 'null'],
+              minimum: 1,
+              maximum: 31,
+            },
+            paymentDueDay: {
+              bsonType: ['int', 'long', 'double', 'null'],
+              minimum: 1,
+              maximum: 31,
+            },
+            archived: { bsonType: 'bool' },
+            recycledAt: { bsonType: ['date', 'null'] },
+            createdAt: { bsonType: 'date' },
+            updatedAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+  });
+
+  await applyMigration(db, '0017-account-month-statements', 17, async () => {
+    await ensureCollection(db, {
+      name: 'account_month_statements',
+      validator: {
+        $jsonSchema: {
+          bsonType: 'object',
+          required: [
+            'ownerId',
+            'accountId',
+            'yearMonth',
+            'storageKey',
+            'fileName',
+            'contentType',
+            'sizeBytes',
+            'uploadedBy',
+            'createdAt',
+            'schemaVersion',
+          ],
+          properties: {
+            ownerId: { bsonType: 'string', minLength: 1 },
+            accountId: { bsonType: 'objectId' },
+            yearMonth: { bsonType: 'string', pattern: '^\\d{4}-\\d{2}$' },
+            storageKey: { bsonType: 'string', minLength: 1, maxLength: 500 },
+            fileName: { bsonType: 'string', minLength: 1, maxLength: 160 },
+            contentType: {
+              enum: [
+                'application/pdf',
+                'image/jpeg',
+                'image/png',
+                'image/webp',
+                'text/csv',
+                'text/plain',
+              ],
+            },
+            sizeBytes: { bsonType: ['int', 'long', 'double'], minimum: 1, maximum: 10485760 },
+            uploadedBy: { bsonType: 'string', minLength: 1, maxLength: 120 },
+            createdAt: { bsonType: 'date' },
+            schemaVersion: { bsonType: ['int', 'long', 'double'], enum: [1] },
+          },
+        },
+      },
+    });
+    await db
+      .collection('account_month_statements')
+      .createIndex(
+        { ownerId: 1, accountId: 1, yearMonth: 1, createdAt: -1 },
+        { name: 'statements_owner_account_month_created' },
+      );
+  });
+
+  await applyMigration(db, '0018-credit-card-cash-payments', 18, async () => {
+    await ensureCollection(db, {
+      name: 'transactions',
+      validator: transactionValidator(true, true, true, true, 4000, true, true, true, true, true),
+    });
   });
 }
 

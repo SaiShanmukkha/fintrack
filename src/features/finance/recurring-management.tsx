@@ -48,7 +48,9 @@ export function RecurringManagement() {
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [startDate, setStartDate] = useState('');
+  const [autoPost, setAutoPost] = useState(false);
   const [today, setToday] = useState('');
+  const [paymentDates, setPaymentDates] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [busyScheduleId, setBusyScheduleId] = useState('');
@@ -68,9 +70,9 @@ export function RecurringManagement() {
   const loadData = useCallback(async () => {
     try {
       const [scheduleResponse, accountResponse, categoryResponse] = await Promise.all([
-        fetch('/api/recurring'),
-        fetch('/api/accounts'),
-        fetch('/api/categories'),
+        fetch('/api/recurring', { cache: 'no-store' }),
+        fetch('/api/accounts', { cache: 'no-store' }),
+        fetch('/api/categories', { cache: 'no-store' }),
       ]);
       const [scheduleBody, accountBody, categoryBody] = await Promise.all([
         scheduleResponse.json(),
@@ -120,7 +122,10 @@ export function RecurringManagement() {
     setError('');
     setSuccess('');
     const formElement = event.currentTarget;
-    const payload = Object.fromEntries(new FormData(formElement).entries());
+    const payload = {
+      ...Object.fromEntries(new FormData(formElement).entries()),
+      autoPost,
+    };
     const fingerprint = JSON.stringify(payload);
     if (createRequest.current?.fingerprint !== fingerprint) {
       createRequest.current = { fingerprint, key: crypto.randomUUID() };
@@ -138,6 +143,7 @@ export function RecurringManagement() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not save recurring schedule.');
       formElement.reset();
+      setAutoPost(false);
       createRequest.current = null;
       setShowForm(false);
       const message = `${body.schedule.name} was added to your schedule.`;
@@ -185,10 +191,43 @@ export function RecurringManagement() {
     }
   }
 
+  async function toggleAutoPost(schedule: RecurringScheduleRecord) {
+    setError('');
+    setSuccess('');
+    setBusyScheduleId(schedule.id);
+    try {
+      const nextAutoPost = !schedule.autoPost;
+      const response = await fetch(`/api/recurring/${schedule.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoPost: nextAutoPost }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? 'Could not update auto-post setting.');
+      const message = nextAutoPost
+        ? `${schedule.name} will auto-post when due.`
+        : `${schedule.name} switched back to manual recording.`;
+      setSuccess(message);
+      toast.success({
+        title: nextAutoPost ? 'Auto-post enabled' : 'Auto-post disabled',
+        description: message,
+      });
+      await loadData();
+    } catch (updateError) {
+      const message =
+        updateError instanceof Error ? updateError.message : 'Could not update auto-post setting.';
+      setError(message);
+      toast.error({ title: 'Update failed', description: message });
+    } finally {
+      setBusyScheduleId('');
+    }
+  }
+
   async function recordPayment(schedule: RecurringScheduleRecord) {
     setError('');
     setSuccess('');
     setBusyScheduleId(schedule.id);
+    const chosenDate = paymentDates[schedule.id] || localDateString(new Date());
     try {
       const response = await fetch(`/api/recurring/${schedule.id}/payments`, {
         method: 'POST',
@@ -197,7 +236,7 @@ export function RecurringManagement() {
           'Idempotency-Key': crypto.randomUUID(),
         },
         body: JSON.stringify({
-          transactionDate: localDateString(new Date()),
+          transactionDate: chosenDate,
           dueDate: schedule.nextDueDate,
         }),
       });
@@ -382,8 +421,26 @@ export function RecurringManagement() {
                   required
                 />
               </label>
+              <label className="form-field form-field-full">
+                <span className="checkbox-inline">
+                  <input
+                    type="checkbox"
+                    checked={autoPost}
+                    onChange={(event) => setAutoPost(event.target.checked)}
+                  />{' '}
+                  <strong>Auto-post to ledger when due</strong>
+                </span>
+                <small className="field-hint">
+                  When enabled, the in-app scheduler automatically records this schedule on its due
+                  date (still ledger-only — no real bank transfers).
+                </small>
+              </label>
               <div className="form-actions">
-                <span>Each payment is added to the ledger only after you record it.</span>
+                <span>
+                  {autoPost
+                    ? 'This schedule will be added to the ledger automatically on each due date.'
+                    : 'Each payment is added to the ledger only after you record it.'}
+                </span>
                 <button className="primary-button" type="submit" disabled={isSaving}>
                   {isSaving ? 'Saving…' : 'Create schedule'}
                   {!isSaving && <DashboardIcon name="arrow-up" size={15} />}
@@ -439,6 +496,9 @@ export function RecurringManagement() {
                       <span className={`recurring-status ${schedule.status}`}>
                         {schedule.status}
                       </span>
+                      {schedule.autoPost && (
+                        <span className="recurring-status active">auto-post</span>
+                      )}
                     </div>
                     <p>
                       {schedule.categoryName} <i>·</i> {schedule.accountName} <i>·</i>{' '}
@@ -457,24 +517,52 @@ export function RecurringManagement() {
                   </strong>
                   <div className="recurring-card-actions">
                     {canManage && schedule.status === 'active' && due && (
-                      <button
-                        className="primary-button recurring-record-button"
-                        type="button"
-                        onClick={() => void recordPayment(schedule)}
-                        disabled={busy}
-                      >
-                        {busy ? 'Recording…' : 'Record payment'}
-                      </button>
+                      <>
+                        <input
+                          type="date"
+                          className="recurring-date-input"
+                          aria-label={`Payment date for ${schedule.name}`}
+                          min={schedule.lastPaidDate ?? schedule.startDate}
+                          max={today}
+                          value={paymentDates[schedule.id] ?? today}
+                          onChange={(event) =>
+                            setPaymentDates((current) => ({
+                              ...current,
+                              [schedule.id]: event.target.value,
+                            }))
+                          }
+                          disabled={busy}
+                        />
+                        <button
+                          className="primary-button recurring-record-button"
+                          type="button"
+                          onClick={() => void recordPayment(schedule)}
+                          disabled={busy}
+                        >
+                          {busy ? 'Recording…' : 'Record payment'}
+                        </button>
+                      </>
                     )}
                     {canManage && (
-                      <button
-                        className="filter-button"
-                        type="button"
-                        onClick={() => setPendingStatusSchedule(schedule)}
-                        disabled={busy}
-                      >
-                        {busy ? 'Updating…' : schedule.status === 'active' ? 'Pause' : 'Resume'}
-                      </button>
+                      <>
+                        <button
+                          className="filter-button"
+                          type="button"
+                          onClick={() => void toggleAutoPost(schedule)}
+                          disabled={busy}
+                          title="Toggle automatic ledger posting when due"
+                        >
+                          {schedule.autoPost ? 'Auto-post: On' : 'Auto-post: Off'}
+                        </button>
+                        <button
+                          className="filter-button"
+                          type="button"
+                          onClick={() => setPendingStatusSchedule(schedule)}
+                          disabled={busy}
+                        >
+                          {busy ? 'Updating…' : schedule.status === 'active' ? 'Pause' : 'Resume'}
+                        </button>
+                      </>
                     )}
                   </div>
                 </article>

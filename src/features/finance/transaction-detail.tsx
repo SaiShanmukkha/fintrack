@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { MarkdownContent } from '@/components/markdown-content';
@@ -10,7 +12,28 @@ import { MarkdownNotesEditor } from '@/components/markdown-notes-editor';
 import { ReceiptViewerModal } from '@/components/receipt-viewer-modal';
 import { useToast } from '@/components/toast-provider';
 import { formatMoney } from '@/lib/format-money';
-import type { CategoryRecord, TransactionDetailRecord, TransactionReceiptRecord } from './types';
+import {
+  transactionFlags,
+  type CategoryRecord,
+  type TransactionDetailRecord,
+  type TransactionFlag,
+  type TransactionReceiptRecord,
+} from './types';
+
+const flagLabels: Record<TransactionFlag, string> = {
+  flagged: 'Flagged',
+  'needs-review': 'Needs review',
+  reconciled: 'Cleared',
+  'tax-deductible': 'Tax deductible',
+  reimbursable: 'Reimbursable',
+  disputed: 'Disputed',
+};
+
+function flagTone(flag: TransactionFlag): string {
+  if (flag === 'flagged' || flag === 'disputed') return 'danger';
+  if (flag === 'needs-review' || flag === 'reimbursable') return 'warn';
+  return '';
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -39,13 +62,17 @@ type PendingAction =
       payload: {
         description: string;
         notes: string;
+        flag: TransactionFlag | null;
+        tags: string[];
         transactionDate: string;
+        transactionTime?: string;
         categoryId?: string;
       };
     }
   | { kind: 'delete-receipt'; receipt: TransactionReceiptRecord };
 
 export function TransactionDetail({ transactionId }: { transactionId: string }) {
+  const router = useRouter();
   const canManage = useCanManageFinance();
   const toast = useToast();
   const [detail, setDetail] = useState<TransactionDetailRecord | null>(null);
@@ -53,10 +80,15 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [showEdit, setShowEdit] = useState(false);
+  const [showVoidDialog, setShowVoidDialog] = useState(false);
+  const [isVoiding, setIsVoiding] = useState(false);
   const [editDescription, setEditDescription] = useState('');
   const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('');
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editFlag, setEditFlag] = useState<TransactionFlag | ''>('');
+  const [editTags, setEditTags] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [viewingReceipt, setViewingReceipt] = useState<TransactionReceiptRecord | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
@@ -74,8 +106,11 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
       setDetail(nextDetail);
       setEditDescription(nextDetail.transaction.description);
       setEditDate(nextDetail.transaction.transactionDate);
+      setEditTime(nextDetail.transaction.transactionTime ?? '');
       setEditCategoryId(nextDetail.transaction.categoryId ?? '');
       setEditNotes(nextDetail.transaction.notes);
+      setEditFlag(nextDetail.transaction.flag ?? '');
+      setEditTags(nextDetail.transaction.tags.join(', '));
       if (catRes.ok) {
         const catBody = await catRes.json();
         setCategories(catBody.categories as CategoryRecord[]);
@@ -106,10 +141,42 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
       payload: {
         description: editDescription.trim(),
         notes: editNotes.trim(),
+        flag: editFlag || null,
+        tags: editTags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
         transactionDate: editDate,
+        transactionTime: editTime.trim(),
         ...(isCategorizable && editCategoryId ? { categoryId: editCategoryId } : {}),
       },
     });
+  }
+
+  async function handleVoidTransaction() {
+    if (!detail) return;
+    setIsVoiding(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/transactions/${transactionId}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? 'Could not void transaction.');
+      setDetail(body as TransactionDetailRecord);
+      setShowVoidDialog(false);
+      toast.success('Transaction voided.');
+      router.refresh();
+    } catch (voidError) {
+      const message =
+        voidError instanceof Error ? voidError.message : 'Could not void transaction.';
+      setError(message);
+      toast.error(message);
+    } finally {
+      setIsVoiding(false);
+    }
   }
 
   async function executePendingAction() {
@@ -127,6 +194,7 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
         setDetail(body as TransactionDetailRecord);
         setShowEdit(false);
         toast.success('Transaction updated and recorded in the change ledger.');
+        router.refresh();
       } else {
         const response = await fetch(
           `/api/transactions/${transactionId}/receipts/${pendingAction.receipt.id}`,
@@ -209,6 +277,20 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
             <div>
               <p className="eyebrow">{transaction.type.replace('-', ' ').toUpperCase()}</p>
               <h1>{transaction.description}</h1>
+              {(transaction.flag || transaction.tags.length > 0) && (
+                <div className="entity-title-row" style={{ marginTop: 6 }}>
+                  {transaction.flag && (
+                    <span className={`status-pill ${flagTone(transaction.flag)}`}>
+                      {flagLabels[transaction.flag]}
+                    </span>
+                  )}
+                  {transaction.tags.map((tag) => (
+                    <span className="status-pill muted" key={tag}>
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
               <p className="heading-subtitle">
                 <Link className="detail-inline-link" href={`/accounts/${transaction.accountId}`}>
                   {transaction.accountName}
@@ -226,6 +308,7 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
                   </>
                 )}
                 {transaction.categoryName && ` · ${transaction.categoryName}`}
+                {transaction.merchantName && ` · ${transaction.merchantName}`}
                 {transaction.loanName && ` · ${transaction.loanName}`} ·{' '}
                 {new Intl.DateTimeFormat('en-US', {
                   month: 'long',
@@ -233,18 +316,21 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
                   year: 'numeric',
                   timeZone: 'UTC',
                 }).format(new Date(`${transaction.transactionDate}T00:00:00Z`))}
+                {transaction.transactionTime ? ` at ${transaction.transactionTime}` : ''}
               </p>
             </div>
             <div className="detail-amount-box">
               <strong className={`detail-amount ${transaction.type}`}>
-                {transaction.type === 'income' || transaction.type === 'refund'
+                {transaction.type === 'income' ||
+                transaction.type === 'refund' ||
+                transaction.type === 'card-payment'
                   ? '+'
                   : transaction.type === 'expense' || transaction.type === 'loan-payment'
                     ? '−'
                     : ''}
                 {formatMoney(transaction.amountMinorUnits, transaction.currency)}
               </strong>
-              {canManage && (
+              {canManage && !transaction.voidedAt && (
                 <button
                   type="button"
                   className="filter-button detail-action-button"
@@ -254,8 +340,29 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
                   {showEdit ? 'Close edit' : 'Edit details'}
                 </button>
               )}
+              {canManage && !transaction.voidedAt && transaction.type !== 'loan-payment' && (
+                <button
+                  type="button"
+                  className="account-footer-btn is-danger detail-action-button"
+                  onClick={() => setShowVoidDialog(true)}
+                >
+                  <DashboardIcon name="trash" size={13} />
+                  Void transaction
+                </button>
+              )}
             </div>
           </div>
+
+          {transaction.voidedAt && (
+            <p className="form-alert error-alert" role="status">
+              This transaction was voided on{' '}
+              {new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(
+                new Date(transaction.voidedAt),
+              )}
+              {transaction.voidReason ? ` — ${transaction.voidReason}` : ''}. It is excluded from
+              account balances and reports.
+            </p>
+          )}
 
           {error && (
             <p className="form-alert error-alert" role="alert">
@@ -283,16 +390,25 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
                     onChange={(event) => setEditDescription(event.target.value)}
                   />
                 </label>
-                <label className="form-field">
+                <div className="form-field">
                   <span>
                     Date <b>*</b>
                   </span>
-                  <input
-                    type="date"
+                  <DateTimePicker
+                    mode="date"
                     required
-                    max={localDateString(new Date())}
+                    maxDate={localDateString(new Date())}
                     value={editDate}
-                    onChange={(event) => setEditDate(event.target.value)}
+                    onChange={setEditDate}
+                    ariaLabel="Transaction date"
+                  />
+                </div>
+                <label className="form-field">
+                  <span>Time (optional)</span>
+                  <input
+                    type="time"
+                    value={editTime}
+                    onChange={(event) => setEditTime(event.target.value)}
                   />
                 </label>
                 {(transaction.type === 'income' || transaction.type === 'expense') && (
@@ -310,6 +426,29 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
                     </select>
                   </label>
                 )}
+                <label className="form-field">
+                  <span>Mark / flag</span>
+                  <select
+                    value={editFlag}
+                    onChange={(event) => setEditFlag(event.target.value as TransactionFlag | '')}
+                  >
+                    <option value="">None</option>
+                    {transactionFlags.map((flag) => (
+                      <option value={flag} key={flag}>
+                        {flagLabels[flag]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Tags (comma-separated)</span>
+                  <input
+                    maxLength={160}
+                    value={editTags}
+                    onChange={(event) => setEditTags(event.target.value)}
+                    placeholder="e.g. warranty, tax, work-trip"
+                  />
+                </label>
                 <div className="form-field form-field-full">
                   <span>Notes (Markdown supported)</span>
                   <MarkdownNotesEditor
@@ -330,6 +469,73 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
           )}
 
           <div className="tx-detail-grid">
+            {transaction.splits.length > 0 && (
+              <section className="panel tx-detail-card" aria-labelledby="tx-splits-heading">
+                <div className="panel-heading">
+                  <div>
+                    <h2 id="tx-splits-heading">Split categories</h2>
+                    <p>This expense is divided across {transaction.splits.length} categories.</p>
+                  </div>
+                </div>
+                <div className="entity-list">
+                  {transaction.splits.map((split, idx) => (
+                    <div className="entity-row" key={`${split.categoryId}-${idx}`}>
+                      <div className="entity-main">
+                        <div>
+                          <strong>{split.categoryName}</strong>
+                          {split.note && <p className="entity-meta">{split.note}</p>}
+                        </div>
+                      </div>
+                      <strong>{formatMoney(split.amountMinorUnits, transaction.currency)}</strong>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            {transaction.type === 'income' && transaction.grossAmountMinorUnits !== null && (
+              <section
+                className="panel tx-detail-card"
+                aria-labelledby="tx-income-breakdown-heading"
+              >
+                <div className="panel-heading">
+                  <div>
+                    <h2 id="tx-income-breakdown-heading">Paycheck taxes &amp; benefits</h2>
+                    <p>
+                      Gross{' '}
+                      <strong>
+                        {formatMoney(transaction.grossAmountMinorUnits, transaction.currency)}
+                      </strong>{' '}
+                      → Net deposited{' '}
+                      <strong>
+                        {formatMoney(transaction.amountMinorUnits, transaction.currency)}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+                {transaction.incomeDeductions.length > 0 ? (
+                  <div className="entity-list">
+                    {transaction.incomeDeductions.map((item, idx) => (
+                      <div className="entity-row" key={`${item.label}-${idx}`}>
+                        <div className="entity-main">
+                          <div>
+                            <div className="entity-title-row">
+                              <strong>{item.label}</strong>
+                              <span className="status-pill">{item.kind}</span>
+                              <span className="status-pill muted">
+                                {item.payer === 'employer' ? 'Employer' : 'My share'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <strong>{formatMoney(item.amountMinorUnits, transaction.currency)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="empty-copy">No itemized deductions recorded.</p>
+                )}
+              </section>
+            )}
             <section className="panel tx-detail-card" aria-labelledby="tx-notes-heading">
               <div className="panel-heading">
                 <div>
@@ -556,6 +762,17 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
         busy={isSubmitting}
         onConfirm={() => void executePendingAction()}
         onCancel={() => setPendingAction(null)}
+      />
+      <ConfirmDialog
+        open={showVoidDialog}
+        title="Void this transaction?"
+        description="Voiding marks this entry as reversed and removes it from account balances and reports while keeping a permanent audit trail."
+        detail="Voided transactions cannot be edited or refunded."
+        confirmLabel="Void transaction"
+        tone="danger"
+        busy={isVoiding}
+        onConfirm={() => void handleVoidTransaction()}
+        onCancel={() => setShowVoidDialog(false)}
       />
     </div>
   );

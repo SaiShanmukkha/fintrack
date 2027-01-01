@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   detectReceiptMimeType,
   getReceiptStorageConfig,
+  parseListObjectsV2Xml,
   sanitizeReceiptFileName,
   signS3Request,
   validateReceiptUpload,
+  validateStatementUpload,
 } from './receipt-storage';
 import { InputValidationError } from './validation';
 
@@ -87,6 +89,66 @@ describe('receipt storage helpers', () => {
     expect(signed.headers.Authorization).toMatch(
       /^AWS4-HMAC-SHA256 Credential=test-key\/20261210\/us-east-1\/s3\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/,
     );
+
+    const awsSigned = signS3Request({
+      config: {
+        endpoint: 'https://s3.us-west-2.amazonaws.com',
+        region: 'us-west-2',
+        bucket: 'my-fintrack-prod',
+        accessKeyId: 'AKIAEXAMPLE',
+        secretAccessKey: 'secret',
+        sessionToken: 'temp-token',
+        forcePathStyle: false,
+      },
+      method: 'GET',
+      key: 'receipts/u1/t1/r1.pdf',
+      now: new Date('2026-12-10T00:00:00.000Z'),
+    });
+    expect(awsSigned.url).toBe(
+      'https://my-fintrack-prod.s3.us-west-2.amazonaws.com/receipts/u1/t1/r1.pdf',
+    );
+    expect(awsSigned.headers['x-amz-security-token']).toBe('temp-token');
+    expect(awsSigned.headers.Authorization).toContain('x-amz-security-token');
+
+    const listSigned = signS3Request({
+      config: {
+        endpoint: 'https://s3.us-west-2.amazonaws.com',
+        region: 'us-west-2',
+        bucket: 'my-fintrack-prod',
+        accessKeyId: 'AKIAEXAMPLE',
+        secretAccessKey: 'secret',
+        forcePathStyle: false,
+      },
+      method: 'GET',
+      query: { prefix: 'receipts/', 'list-type': '2', 'max-keys': '100' },
+      now: new Date('2026-12-10T00:00:00.000Z'),
+    });
+    expect(listSigned.url).toBe(
+      'https://my-fintrack-prod.s3.us-west-2.amazonaws.com/?list-type=2&max-keys=100&prefix=receipts%2F',
+    );
+  });
+
+  it('parses S3 ListObjectsV2 XML responses including pagination tokens', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <ListBucketResult>
+        <IsTruncated>true</IsTruncated>
+        <NextContinuationToken>tok&amp;123</NextContinuationToken>
+        <Contents>
+          <Key>receipts/abc/tx1/rec1.png</Key>
+          <LastModified>2026-12-01T10:00:00.000Z</LastModified>
+        </Contents>
+        <Contents>
+          <Key>receipts/abc/tx2/rec&amp;2.pdf</Key>
+          <LastModified>2026-12-05T15:30:00.000Z</LastModified>
+        </Contents>
+      </ListBucketResult>`;
+    const parsed = parseListObjectsV2Xml(xml);
+    expect(parsed.isTruncated).toBe(true);
+    expect(parsed.nextContinuationToken).toBe('tok&123');
+    expect(parsed.objects).toEqual([
+      { key: 'receipts/abc/tx1/rec1.png', lastModified: new Date('2026-12-01T10:00:00.000Z') },
+      { key: 'receipts/abc/tx2/rec&2.pdf', lastModified: new Date('2026-12-05T15:30:00.000Z') },
+    ]);
   });
 
   afterEach(() => {
@@ -110,6 +172,7 @@ describe('receipt storage helpers', () => {
       bucket: 'fintrack-receipts',
       accessKeyId: 'fintrack-local',
       secretAccessKey: 'local-minio-password',
+      forcePathStyle: true,
     });
 
     vi.stubEnv('S3_ENDPOINT', 'https://s3.example.com/');
@@ -123,6 +186,55 @@ describe('receipt storage helpers', () => {
       bucket: 'custom-receipts',
       accessKeyId: 's3-key',
       secretAccessKey: 's3-secret',
+      forcePathStyle: true,
     });
+
+    vi.stubEnv('S3_ENDPOINT', '');
+    vi.stubEnv('S3_REGION', 'us-west-2');
+    vi.stubEnv('S3_BUCKET', 'prod-fintrack-receipts');
+    expect(getReceiptStorageConfig()).toEqual({
+      endpoint: 'https://s3.us-west-2.amazonaws.com',
+      region: 'us-west-2',
+      bucket: 'prod-fintrack-receipts',
+      accessKeyId: 's3-key',
+      secretAccessKey: 's3-secret',
+      forcePathStyle: false,
+    });
+  });
+
+  it('validates PDF, image, CSV, and text monthly statements and rejects disguised binaries', () => {
+    const csvBytes = new TextEncoder().encode(
+      'date,description,amount\n2026-12-01,Rent,-1800.00\n',
+    );
+    expect(
+      validateStatementUpload({
+        fileName: 'Dec-2026-statement.csv',
+        declaredMimeType: 'text/csv',
+        bytes: csvBytes,
+      }),
+    ).toEqual({
+      fileName: 'Dec-2026-statement.csv',
+      contentType: 'text/csv',
+      sizeBytes: csvBytes.byteLength,
+      extension: '.csv',
+    });
+
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+    expect(
+      validateStatementUpload({
+        fileName: 'chase-dec.pdf',
+        declaredMimeType: 'application/pdf',
+        bytes: pdfBytes,
+      }).contentType,
+    ).toBe('application/pdf');
+
+    const binaryFakeCsv = new Uint8Array([0x4d, 0x5a, 0x00, 0x01, 0x02]);
+    expect(() =>
+      validateStatementUpload({
+        fileName: 'evil.csv',
+        declaredMimeType: 'text/csv',
+        bytes: binaryFakeCsv,
+      }),
+    ).toThrow(InputValidationError);
   });
 });

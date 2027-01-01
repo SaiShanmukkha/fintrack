@@ -89,7 +89,7 @@ describe('finance migrations against MongoDB', () => {
       principalMinorUnits: 0,
       interestMinorUnits: 0,
     });
-    expect(await migrationLedger.countDocuments()).toBe(10);
+    expect(await migrationLedger.countDocuments()).toBe(18);
     expect(await db.collection('accounts').indexExists('accounts_owner_recycled_updated')).toBe(
       true,
     );

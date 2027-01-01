@@ -32,7 +32,8 @@ export async function getMongoClient(): Promise<MongoClient> {
 }
 
 export async function getDatabase(): Promise<Db> {
-  return (await getMongoClient()).db();
+  const dbName = process.env.MONGODB_DB?.trim() || undefined;
+  return (await getMongoClient()).db(dbName);
 }
 
 export async function closeDatabaseConnection(): Promise<void> {

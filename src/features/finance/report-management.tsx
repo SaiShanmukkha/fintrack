@@ -355,6 +355,76 @@ function CurrencySection({
         </div>
       )}
 
+      {(lens === 'overview' || lens === 'spending') &&
+        data.incomeBreakdown.deductionsByLabel.length > 0 && (
+          <article className="panel report-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Income taxes &amp; benefit contributions</h3>
+                <p>
+                  Gross {money(data.incomeBreakdown.grossIncomeMinorUnits, data.currency)} · Taxes{' '}
+                  {money(data.incomeBreakdown.employeeTaxesMinorUnits, data.currency)} · Benefits{' '}
+                  {money(data.incomeBreakdown.employeeBenefitsMinorUnits, data.currency)}
+                  {data.incomeBreakdown.employerContributionsMinorUnits > 0
+                    ? ` · Employer ${money(data.incomeBreakdown.employerContributionsMinorUnits, data.currency)}`
+                    : ''}
+                </p>
+              </div>
+              <DashboardIcon name="receipt" size={18} />
+            </div>
+            <div className="entity-list">
+              {data.incomeBreakdown.deductionsByLabel.map((item) => (
+                <div className="entity-row" key={`${item.payer}:${item.kind}:${item.label}`}>
+                  <div className="entity-main">
+                    <div className="entity-title-row">
+                      <strong>{item.label}</strong>
+                      <span className="status-pill">{item.kind}</span>
+                      <span className="status-pill muted">
+                        {item.payer === 'employer' ? 'Employer' : 'My share'}
+                      </span>
+                    </div>
+                  </div>
+                  <strong>{money(item.amountMinorUnits, data.currency)}</strong>
+                </div>
+              ))}
+            </div>
+          </article>
+        )}
+
+      {(lens === 'overview' || lens === 'spending') && data.spendingByMerchant.length > 0 && (
+        <article className="panel report-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Top merchants</h3>
+              <p>Net spending by store after linked refunds.</p>
+            </div>
+            <DashboardIcon name="bag" size={18} />
+          </div>
+          <div className="entity-list">
+            {data.spendingByMerchant.slice(0, 10).map((merchant) => (
+              <div className="entity-row" key={merchant.merchantId}>
+                <div className="entity-main">
+                  <div>
+                    <div className="entity-title-row">
+                      <strong>{merchant.merchantName}</strong>
+                      <span className="status-pill muted">{merchant.sharePercent.toFixed(1)}%</span>
+                    </div>
+                    <p className="entity-meta">
+                      {merchant.transactionCount}{' '}
+                      {merchant.transactionCount === 1 ? 'purchase' : 'purchases'}
+                      {merchant.refundMinorUnits > 0
+                        ? ` · Refunded ${money(merchant.refundMinorUnits, data.currency)}`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+                <strong>{money(merchant.amountMinorUnits, data.currency)}</strong>
+              </div>
+            ))}
+          </div>
+        </article>
+      )}
+
       {/* Spending Deep-Dive Row: Weekday Heatmap & Top Expenses */}
       {(lens === 'overview' || lens === 'spending') && (
         <div className="report-detail-grid">
@@ -588,6 +658,31 @@ export function ReportManagement() {
     );
   }
 
+  async function handleTaxExportCsv() {
+    const year = new Date().getFullYear();
+    try {
+      const response = await fetch('/api/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'tax-summary', year }),
+      });
+      if (!response.ok) throw new Error('Could not export tax summary.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `fintrack-tax-summary-${year}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (exportError) {
+      setError(
+        exportError instanceof Error ? exportError.message : 'Could not export tax summary.',
+      );
+    }
+  }
+
   function resetAllFilters() {
     setSelectedAccountIds([]);
     setSelectedCategoryIds([]);
@@ -679,6 +774,14 @@ export function ReportManagement() {
           </div>
 
           <div className="bi-control-right">
+            <button
+              type="button"
+              className="filter-button"
+              onClick={() => void handleTaxExportCsv()}
+            >
+              <DashboardIcon name="download" size={14} />
+              Tax CSV
+            </button>
             <div className="segmented-tabs" role="group" aria-label="Time granularity">
               {(
                 [
@@ -936,14 +1039,14 @@ export function ReportManagement() {
         </p>
       )}
 
-      {isLoading ? (
+      {isLoading && !report ? (
         <div className="empty-state panel" role="status">
           <span className="loading-orbit" />
           <strong>Preparing your report</strong>
           <p>Aggregating multi-source trends, categories, and period comparisons...</p>
         </div>
       ) : visibleCurrencies.length && report ? (
-        <div className="report-currency-list">
+        <div className={`report-currency-list ${isLoading ? 'is-refreshing' : ''}`}>
           {visibleCurrencies.map((currency) => (
             <CurrencySection
               key={currency.currency}

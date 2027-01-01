@@ -1,16 +1,26 @@
 import {
   accountTypes,
   categoryTypes,
+  incomeDeductionKinds,
+  incomeDeductionPayers,
   type AccountType,
   type CategoryType,
   type CreateAccountInput,
+  type CreateBudgetInput,
   type CreateCategoryInput,
+  type CreateMerchantInput,
+  type CreatePaycheckTemplateInput,
   type CreateRefundInput,
   type CreateRecurringScheduleInput,
   type CreateTransactionInput,
+  type CsvImportRowInput,
+  type IncomeDeductionInput,
+  type IncomeDeductionKind,
+  type IncomeDeductionPayer,
   manualTransactionTypes,
   recurringCadences,
   recurringTypes,
+  transactionFlags,
   transactionTypes,
   loanInterestMethods,
   loanTypes,
@@ -19,10 +29,15 @@ import {
   type LoanInterestMethod,
   type LoanType,
   type ManualTransactionType,
+  type NewGiftCardInput,
   type TransactionFilters,
+  type TransactionFlag,
+  type TransactionSplitInput,
   type TransactionType,
   type UpdateAccountInput,
+  type UpdateMerchantInput,
   type UpdateTransactionInput,
+  type UpsertMonthReconciliationInput,
 } from './types';
 
 export const supportedCurrencies = ['USD', 'CAD', 'EUR', 'GBP', 'INR', 'JPY'] as const;
@@ -61,6 +76,15 @@ function text(value: unknown, label: string, maximumLength: number): string {
 
 export function normalizeName(value: string): string {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
+}
+
+function parseOptionalDayOfMonth(value: unknown, label: string): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 31) {
+    throw new InputValidationError(`${label} must be a day between 1 and 31.`);
+  }
+  return parsed;
 }
 
 export function parseAccountInput(input: unknown): CreateAccountInput {
@@ -104,12 +128,62 @@ export function parseAccountInput(input: unknown): CreateAccountInput {
       ? -Math.abs(openingBalanceMinorUnits as number)
       : (openingBalanceMinorUnits as number);
 
+  let openingBalanceDate: Date | null = null;
+  if (typeof value.openingBalanceDate === 'string' && value.openingBalanceDate.trim()) {
+    openingBalanceDate = parseCalendarDate(
+      value.openingBalanceDate.trim(),
+      'starting balance date',
+    );
+  }
+
+  let expectedClosingMinorUnits: number | null = null;
+  if (value.expectedClosingMinorUnits !== undefined && value.expectedClosingMinorUnits !== null) {
+    if (
+      typeof value.expectedClosingMinorUnits !== 'number' ||
+      !Number.isSafeInteger(value.expectedClosingMinorUnits)
+    ) {
+      throw new InputValidationError('Latest / ending balance must be a valid amount.');
+    }
+    if (Math.abs(value.expectedClosingMinorUnits) > Number.MAX_SAFE_INTEGER / scale) {
+      throw new InputValidationError('Latest / ending balance is too large.');
+    }
+    expectedClosingMinorUnits =
+      value.type === 'credit-card'
+        ? -Math.abs(value.expectedClosingMinorUnits)
+        : value.expectedClosingMinorUnits;
+  }
+
+  let creditLimitMinorUnits: number | null = null;
+  let statementClosingDay: number | null = null;
+  let paymentDueDay: number | null = null;
+  if (value.type === 'credit-card') {
+    if (typeof value.creditLimit === 'string' && value.creditLimit.trim()) {
+      creditLimitMinorUnits = parsePositiveMoneyInput(value.creditLimit, currency);
+    } else if (
+      typeof value.creditLimitMinorUnits === 'number' &&
+      Number.isSafeInteger(value.creditLimitMinorUnits) &&
+      value.creditLimitMinorUnits > 0
+    ) {
+      creditLimitMinorUnits = value.creditLimitMinorUnits;
+    }
+    statementClosingDay = parseOptionalDayOfMonth(
+      value.statementClosingDay,
+      'Statement closing day',
+    );
+    paymentDueDay = parseOptionalDayOfMonth(value.paymentDueDay, 'Payment due day');
+  }
+
   return {
     name,
     institution,
     type: value.type as AccountType,
     currency,
     openingBalanceMinorUnits: signedBalance,
+    openingBalanceDate,
+    expectedClosingMinorUnits,
+    creditLimitMinorUnits,
+    statementClosingDay,
+    paymentDueDay,
   };
 }
 
@@ -144,6 +218,30 @@ export function parseCategoryInput(input: unknown): CreateCategoryInput {
   const color =
     typeof value.color === 'string' && safeColors.has(value.color) ? value.color : 'gray';
   return { name, type: value.type as CategoryType, icon, color };
+}
+
+export function parseMerchantInput(input: unknown): CreateMerchantInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Merchant details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const name = text(value.name, 'Merchant name', 80);
+  return { name };
+}
+
+export function parseUpdateMerchantInput(input: unknown): UpdateMerchantInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Merchant details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const patch: UpdateMerchantInput = {};
+  if (value.name !== undefined) {
+    patch.name = text(value.name, 'Merchant name', 80);
+  }
+  if (Object.keys(patch).length === 0) {
+    throw new InputValidationError('Provide at least one merchant field to update.');
+  }
+  return patch;
 }
 
 export function parseMoneyInput(value: unknown, currency: string): number {
@@ -197,6 +295,44 @@ function parseCalendarDate(value: unknown, label: string): Date {
     throw new InputValidationError(`Choose a valid ${label}.`);
   }
   return date;
+}
+
+function parseDateWithOptionalTime(dateValue: unknown, timeValue: unknown, label: string): Date {
+  if (typeof dateValue !== 'string') {
+    throw new InputValidationError(`Choose a valid ${label}.`);
+  }
+  const trimmedDate = dateValue.trim();
+  const dateTimeMatch = trimmedDate.match(
+    /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?Z?$/,
+  );
+  if (dateTimeMatch) {
+    const [, ymd, hh, mm, ss = '00'] = dateTimeMatch;
+    parseCalendarDate(ymd, label);
+    const h = Number(hh);
+    const m = Number(mm);
+    const s = Number(ss);
+    if (h > 23 || m > 59 || s > 59) {
+      throw new InputValidationError(`Choose a valid ${label} time.`);
+    }
+    return new Date(`${ymd}T${hh}:${mm}:${ss}.000Z`);
+  }
+
+  const baseDate = parseCalendarDate(trimmedDate, label);
+  if (typeof timeValue === 'string' && timeValue.trim()) {
+    const timeMatch = timeValue.trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (!timeMatch) {
+      throw new InputValidationError(`Choose a valid ${label} time (HH:MM).`);
+    }
+    const [, hh, mm, ss = '00'] = timeMatch;
+    const h = Number(hh);
+    const m = Number(mm);
+    const s = Number(ss);
+    if (h > 23 || m > 59 || s > 59) {
+      throw new InputValidationError(`Choose a valid ${label} time (HH:MM).`);
+    }
+    return new Date(`${trimmedDate}T${hh}:${mm}:${ss}.000Z`);
+  }
+  return baseDate;
 }
 
 export function parseLoanInput(input: unknown): CreateLoanInput {
@@ -320,10 +456,86 @@ export function parseUpdateAccountInput(input: unknown): UpdateAccountInput {
     }
     patch.type = value.type as AccountType;
   }
+  if (value.openingBalanceMinorUnits !== undefined) {
+    if (
+      typeof value.openingBalanceMinorUnits !== 'number' ||
+      !Number.isSafeInteger(value.openingBalanceMinorUnits)
+    ) {
+      throw new InputValidationError('Starting balance must be a valid amount.');
+    }
+    patch.openingBalanceMinorUnits = value.openingBalanceMinorUnits;
+  }
+  if (value.openingBalanceDate !== undefined) {
+    if (
+      value.openingBalanceDate === null ||
+      (typeof value.openingBalanceDate === 'string' && !value.openingBalanceDate.trim())
+    ) {
+      patch.openingBalanceDate = null;
+    } else if (typeof value.openingBalanceDate === 'string') {
+      patch.openingBalanceDate = parseCalendarDate(
+        value.openingBalanceDate.trim(),
+        'starting balance date',
+      );
+    } else {
+      throw new InputValidationError('Choose a valid starting balance date.');
+    }
+  }
+  if (value.creditLimitMinorUnits !== undefined) {
+    if (value.creditLimitMinorUnits === null) {
+      patch.creditLimitMinorUnits = null;
+    } else if (
+      typeof value.creditLimitMinorUnits === 'number' &&
+      Number.isSafeInteger(value.creditLimitMinorUnits) &&
+      value.creditLimitMinorUnits > 0
+    ) {
+      patch.creditLimitMinorUnits = value.creditLimitMinorUnits;
+    } else {
+      throw new InputValidationError('Credit limit must be a positive amount.');
+    }
+  }
+  if (value.statementClosingDay !== undefined) {
+    patch.statementClosingDay = parseOptionalDayOfMonth(
+      value.statementClosingDay,
+      'Statement closing day',
+    );
+  }
+  if (value.paymentDueDay !== undefined) {
+    patch.paymentDueDay = parseOptionalDayOfMonth(value.paymentDueDay, 'Payment due day');
+  }
   if (Object.keys(patch).length === 0) {
     throw new InputValidationError('Provide at least one account field to update.');
   }
   return patch;
+}
+
+function parseTransactionFlag(value: unknown): TransactionFlag | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !transactionFlags.includes(value as TransactionFlag)) {
+    throw new InputValidationError('Choose a valid transaction flag.');
+  }
+  return value as TransactionFlag;
+}
+
+function parseTransactionTags(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  const rawList =
+    typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : null;
+  if (!rawList) {
+    throw new InputValidationError('Tags must be a list of short labels.');
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().replace(/^#+/, '').slice(0, 32);
+    if (!cleaned) continue;
+    const key = normalizeName(cleaned);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+    if (result.length >= 10) break;
+  }
+  return result;
 }
 
 export function parseUpdateTransactionInput(input: unknown): UpdateTransactionInput {
@@ -347,11 +559,37 @@ export function parseUpdateTransactionInput(input: unknown): UpdateTransactionIn
     }
     patch.notes = notes;
   }
+  if (value.flag !== undefined) {
+    patch.flag = parseTransactionFlag(value.flag);
+  }
+  if (value.tags !== undefined) {
+    patch.tags = parseTransactionTags(value.tags);
+  }
   if (value.transactionDate !== undefined) {
-    patch.transactionDate = parseCalendarDate(value.transactionDate, 'transaction date');
+    patch.transactionDate = parseDateWithOptionalTime(
+      value.transactionDate,
+      value.transactionTime,
+      'transaction date',
+    );
   }
   if (value.categoryId !== undefined) {
     patch.categoryId = objectIdText(value.categoryId, 'category');
+  }
+  if (value.merchantId !== undefined) {
+    patch.merchantId =
+      value.merchantId === null || value.merchantId === ''
+        ? null
+        : objectIdText(value.merchantId, 'merchant');
+  }
+  if (value.merchantName !== undefined) {
+    if (typeof value.merchantName !== 'string') {
+      throw new InputValidationError('Merchant name must be text.');
+    }
+    const trimmed = value.merchantName.trim();
+    if (trimmed.length > 80) {
+      throw new InputValidationError('Merchant name must be 80 characters or fewer.');
+    }
+    patch.merchantName = trimmed;
   }
   if (Object.keys(patch).length === 0) {
     throw new InputValidationError('Provide at least one transaction field to update.');
@@ -365,6 +603,221 @@ function objectIdText(value: unknown, label: string): string {
   return result;
 }
 
+function parseIncomeDeductions(raw: unknown): IncomeDeductionInput[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new InputValidationError('Income deductions must be a list.');
+  }
+  if (raw.length > 50) {
+    throw new InputValidationError('You can attach up to 50 tax or benefit items per paycheck.');
+  }
+  const result: IncomeDeductionInput[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') {
+      throw new InputValidationError('Each deduction item must be an object.');
+    }
+    const entry = item as Record<string, unknown>;
+    const label = text(entry.label, 'Deduction label', 80);
+    const kind =
+      typeof entry.kind === 'string' &&
+      incomeDeductionKinds.includes(entry.kind as IncomeDeductionKind)
+        ? (entry.kind as IncomeDeductionKind)
+        : null;
+    if (!kind) {
+      throw new InputValidationError('Choose tax, benefit, or other for each deduction.');
+    }
+    const payer =
+      entry.payer === undefined
+        ? 'employee'
+        : typeof entry.payer === 'string' &&
+            incomeDeductionPayers.includes(entry.payer as IncomeDeductionPayer)
+          ? (entry.payer as IncomeDeductionPayer)
+          : null;
+    if (!payer) {
+      throw new InputValidationError('Choose employee or employer as the payer.');
+    }
+    const amount = text(entry.amount, 'Deduction amount', 20);
+    result.push({ label, kind, payer, amount });
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+function parseTransactionSplits(raw: unknown): TransactionSplitInput[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new InputValidationError('Transaction splits must be a list.');
+  }
+  if (raw.length === 0) return undefined;
+  if (raw.length < 2) {
+    throw new InputValidationError('A split transaction needs at least two category lines.');
+  }
+  if (raw.length > 20) {
+    throw new InputValidationError('A transaction can be split into at most 20 lines.');
+  }
+  return raw.map((item) => {
+    if (!item || typeof item !== 'object') {
+      throw new InputValidationError('Each split line must be an object.');
+    }
+    const entry = item as Record<string, unknown>;
+    const categoryId = objectIdText(entry.categoryId, 'split category');
+    const amount = text(entry.amount, 'Split amount', 20);
+    const note = typeof entry.note === 'string' ? entry.note.trim().slice(0, 120) : undefined;
+    return { categoryId, amount, ...(note ? { note } : {}) };
+  });
+}
+
+export function parseBudgetInput(input: unknown): CreateBudgetInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Budget details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const categoryId = objectIdText(value.categoryId, 'category');
+  const currency = typeof value.currency === 'string' ? value.currency.toUpperCase() : '';
+  if (!supportedCurrencies.includes(currency as (typeof supportedCurrencies)[number])) {
+    throw new InputValidationError('Choose a supported currency.');
+  }
+  const monthlyLimit = text(value.monthlyLimit, 'Monthly budget limit', 20);
+  parsePositiveMoneyInput(monthlyLimit, currency);
+  return { categoryId, currency, monthlyLimit };
+}
+
+export function parsePaycheckTemplateInput(input: unknown): CreatePaycheckTemplateInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Paycheck template details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const name = text(value.name, 'Template name', 80);
+  const accountId = objectIdText(value.accountId, 'account');
+  const categoryId = objectIdText(value.categoryId, 'category');
+  const amount = text(value.amount, 'Net amount', 20);
+  const description = text(value.description, 'Description', 120);
+  const grossAmount =
+    typeof value.grossAmount === 'string' && value.grossAmount.trim()
+      ? text(value.grossAmount, 'Gross amount', 20)
+      : undefined;
+  const incomeDeductions = parseIncomeDeductions(value.incomeDeductions);
+  return {
+    name,
+    accountId,
+    categoryId,
+    amount,
+    ...(grossAmount ? { grossAmount } : {}),
+    ...(incomeDeductions ? { incomeDeductions } : {}),
+    description,
+  };
+}
+
+export function parseMonthReconciliationInput(input: unknown): UpsertMonthReconciliationInput {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Reconciliation details are required.');
+  }
+  const value = input as Record<string, unknown>;
+  const accountId = objectIdText(value.accountId, 'account');
+  if (typeof value.yearMonth !== 'string' || !/^\d{4}-\d{2}$/.test(value.yearMonth)) {
+    throw new InputValidationError('Choose a valid month (YYYY-MM).');
+  }
+  const [year, month] = value.yearMonth.split('-').map(Number);
+  if (year < 2000 || year > 2100 || month < 1 || month > 12) {
+    throw new InputValidationError('Choose a valid month (YYYY-MM).');
+  }
+  const status = value.status === 'done' ? 'done' : value.status === 'open' ? 'open' : null;
+  if (!status) {
+    throw new InputValidationError('Choose open or done status.');
+  }
+  const expectedOpening =
+    typeof value.expectedOpening === 'string' && value.expectedOpening.trim()
+      ? value.expectedOpening.trim()
+      : null;
+  const expectedClosing =
+    typeof value.expectedClosing === 'string' && value.expectedClosing.trim()
+      ? value.expectedClosing.trim()
+      : null;
+  const anchorDateTime =
+    typeof value.anchorDateTime === 'string' && value.anchorDateTime.trim()
+      ? value.anchorDateTime.trim().slice(0, 40)
+      : null;
+  if (anchorDateTime) {
+    const parsedAnchor = new Date(anchorDateTime);
+    if (Number.isNaN(parsedAnchor.getTime())) {
+      throw new InputValidationError('Choose a valid start date and time.');
+    }
+    const maxAllowedMs = Date.now() + 86_400_000;
+    if (parsedAnchor.getTime() > maxAllowedMs) {
+      throw new InputValidationError('Start date and time cannot be in the future.');
+    }
+  }
+  const notes = typeof value.notes === 'string' ? value.notes.trim().slice(0, 500) : '';
+  return {
+    accountId,
+    yearMonth: value.yearMonth,
+    status,
+    expectedOpening,
+    expectedClosing,
+    anchorDateTime,
+    notes,
+  };
+}
+
+export function parseVoidReason(input: unknown): string {
+  if (!input || typeof input !== 'object') return '';
+  const value = input as Record<string, unknown>;
+  if (typeof value.reason !== 'string') return '';
+  const trimmed = value.reason.trim();
+  if (trimmed.length > 240) {
+    throw new InputValidationError('Void reason must be 240 characters or fewer.');
+  }
+  return trimmed;
+}
+
+export function parseCsvImportInput(input: unknown): CsvImportRowInput[] {
+  if (!input || typeof input !== 'object') {
+    throw new InputValidationError('Import payload is required.');
+  }
+  const value = input as Record<string, unknown>;
+  if (!Array.isArray(value.rows) || value.rows.length === 0) {
+    throw new InputValidationError('Provide at least one row to import.');
+  }
+  if (value.rows.length > 500) {
+    throw new InputValidationError('You can import up to 500 rows at a time.');
+  }
+  return value.rows.map((rawRow, idx) => {
+    if (!rawRow || typeof rawRow !== 'object') {
+      throw new InputValidationError(`Row ${idx + 1} is invalid.`);
+    }
+    const row = rawRow as Record<string, unknown>;
+    const type = row.type === 'income' || row.type === 'expense' ? row.type : null;
+    if (!type) throw new InputValidationError(`Row ${idx + 1}: choose income or expense.`);
+    const accountId = objectIdText(row.accountId, `row ${idx + 1} account`);
+    const categoryId = objectIdText(row.categoryId, `row ${idx + 1} category`);
+    const amount = text(row.amount, `Row ${idx + 1} amount`, 20);
+    const description = text(row.description, `Row ${idx + 1} description`, 120);
+    const merchantName =
+      typeof row.merchantName === 'string' && row.merchantName.trim()
+        ? row.merchantName.trim().slice(0, 80)
+        : undefined;
+    const notes = typeof row.notes === 'string' ? row.notes.trim().slice(0, 4000) : undefined;
+    const flag = row.flag !== undefined ? parseTransactionFlag(row.flag) : null;
+    const tags = row.tags !== undefined ? parseTransactionTags(row.tags) : [];
+    const transactionDate = parseDateWithOptionalTime(
+      row.transactionDate,
+      row.transactionTime,
+      `row ${idx + 1} date`,
+    );
+    return {
+      type,
+      accountId,
+      categoryId,
+      ...(merchantName ? { merchantName } : {}),
+      amount,
+      description,
+      ...(notes ? { notes } : {}),
+      ...(flag ? { flag } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
+      transactionDate,
+    };
+  });
+}
+
 export function parseTransactionInput(input: unknown): CreateTransactionInput {
   if (!input || typeof input !== 'object') {
     throw new InputValidationError('Transaction details are required.');
@@ -374,7 +827,7 @@ export function parseTransactionInput(input: unknown): CreateTransactionInput {
     typeof value.type !== 'string' ||
     !manualTransactionTypes.includes(value.type as ManualTransactionType)
   ) {
-    throw new InputValidationError('Choose income, expense, or transfer.');
+    throw new InputValidationError('Choose income, expense, transfer, or card payment.');
   }
   const type = value.type as ManualTransactionType;
   const accountId = objectIdText(value.accountId, 'account');
@@ -385,38 +838,58 @@ export function parseTransactionInput(input: unknown): CreateTransactionInput {
     if (destinationAccountId === accountId) {
       throw new InputValidationError('Choose two different accounts for a transfer.');
     }
-  } else {
+  } else if (type !== 'card-payment') {
     categoryId = objectIdText(value.categoryId, 'category');
   }
+  const merchantId =
+    type === 'expense' && typeof value.merchantId === 'string' && value.merchantId.trim()
+      ? objectIdText(value.merchantId, 'merchant')
+      : undefined;
+  let merchantName: string | undefined;
+  if (type === 'expense' && typeof value.merchantName === 'string' && value.merchantName.trim()) {
+    const trimmedMerchant = value.merchantName.trim();
+    if (trimmedMerchant.length > 80) {
+      throw new InputValidationError('Merchant name must be 80 characters or fewer.');
+    }
+    merchantName = trimmedMerchant;
+  }
+  const splits = type === 'expense' ? parseTransactionSplits(value.splits) : undefined;
+  const grossAmount =
+    type === 'income' && typeof value.grossAmount === 'string' && value.grossAmount.trim()
+      ? text(value.grossAmount, 'Gross amount', 20)
+      : undefined;
+  const incomeDeductions =
+    type === 'income' ? parseIncomeDeductions(value.incomeDeductions) : undefined;
   const amount = text(value.amount, 'Amount', 20);
   const description = text(value.description, 'Description', 120);
   const notes = typeof value.notes === 'string' ? value.notes.trim() : '';
+  const flag = value.flag !== undefined ? parseTransactionFlag(value.flag) : null;
+  const tags = value.tags !== undefined ? parseTransactionTags(value.tags) : [];
   if (notes.length > maxTransactionNotesLength) {
     throw new InputValidationError(
       `Notes must be ${maxTransactionNotesLength} characters or fewer.`,
     );
   }
-  if (
-    typeof value.transactionDate !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(value.transactionDate)
-  ) {
-    throw new InputValidationError('Choose a valid transaction date.');
-  }
-  const transactionDate = new Date(`${value.transactionDate}T00:00:00.000Z`);
-  if (
-    Number.isNaN(transactionDate.getTime()) ||
-    transactionDate.toISOString().slice(0, 10) !== value.transactionDate
-  ) {
-    throw new InputValidationError('Choose a valid transaction date.');
-  }
+  const transactionDate = parseDateWithOptionalTime(
+    value.transactionDate,
+    value.transactionTime,
+    'transaction date',
+  );
   return {
     type,
     accountId,
     ...(destinationAccountId ? { destinationAccountId } : {}),
     ...(categoryId ? { categoryId } : {}),
+    ...(merchantId ? { merchantId } : {}),
+    ...(merchantName ? { merchantName } : {}),
+    ...(splits ? { splits } : {}),
     amount,
+    ...(grossAmount ? { grossAmount } : {}),
+    ...(incomeDeductions ? { incomeDeductions } : {}),
     description,
     notes,
+    ...(flag ? { flag } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
     transactionDate,
   };
 }
@@ -427,28 +900,41 @@ export function parseRefundInput(input: unknown): CreateRefundInput {
   }
   const value = input as Record<string, unknown>;
   const amount = text(value.amount, 'Amount', 20);
-  const accountId = objectIdText(value.accountId, 'account');
+  let accountId: string | undefined;
+  let newGiftCard: NewGiftCardInput | undefined;
+  if (value.newGiftCard && typeof value.newGiftCard === 'object') {
+    const gc = value.newGiftCard as Record<string, unknown>;
+    const name = text(gc.name, 'Gift card name', 80);
+    const institution =
+      typeof gc.institution === 'string' ? gc.institution.trim().slice(0, 80) : '';
+    newGiftCard = { name, institution };
+  } else {
+    accountId = objectIdText(value.accountId, 'account');
+  }
   const description = text(value.description, 'Description', 120);
   const notes = typeof value.notes === 'string' ? value.notes.trim() : '';
+  const flag = value.flag !== undefined ? parseTransactionFlag(value.flag) : null;
+  const tags = value.tags !== undefined ? parseTransactionTags(value.tags) : [];
   if (notes.length > maxTransactionNotesLength) {
     throw new InputValidationError(
       `Notes must be ${maxTransactionNotesLength} characters or fewer.`,
     );
   }
-  if (
-    typeof value.transactionDate !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(value.transactionDate)
-  ) {
-    throw new InputValidationError('Choose a valid refund date.');
-  }
-  const transactionDate = new Date(`${value.transactionDate}T00:00:00.000Z`);
-  if (
-    Number.isNaN(transactionDate.getTime()) ||
-    transactionDate.toISOString().slice(0, 10) !== value.transactionDate
-  ) {
-    throw new InputValidationError('Choose a valid refund date.');
-  }
-  return { accountId, amount, description, notes, transactionDate };
+  const transactionDate = parseDateWithOptionalTime(
+    value.transactionDate,
+    value.transactionTime,
+    'refund date',
+  );
+  return {
+    ...(accountId ? { accountId } : {}),
+    ...(newGiftCard ? { newGiftCard } : {}),
+    amount,
+    description,
+    notes,
+    ...(flag ? { flag } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
+    transactionDate,
+  };
 }
 
 export function parseRecurringScheduleInput(input: unknown): CreateRecurringScheduleInput {
@@ -482,6 +968,7 @@ export function parseRecurringScheduleInput(input: unknown): CreateRecurringSche
   ) {
     throw new InputValidationError('Choose a valid start date.');
   }
+  const autoPost = value.autoPost === true;
   return {
     name,
     type: value.type as CreateRecurringScheduleInput['type'],
@@ -490,6 +977,7 @@ export function parseRecurringScheduleInput(input: unknown): CreateRecurringSche
     amount,
     cadence: value.cadence as CreateRecurringScheduleInput['cadence'],
     startDate,
+    autoPost,
   };
 }
 
@@ -536,8 +1024,15 @@ export function parseTransactionFilters(params: URLSearchParams): TransactionFil
   }
   const accountParam = params.get('accountId');
   const categoryParam = params.get('categoryId');
+  const merchantParam = params.get('merchantId');
+  const flagParam = params.get('flag');
+  if (flagParam && !transactionFlags.includes(flagParam as TransactionFlag)) {
+    throw new InputValidationError('Choose a valid transaction flag.');
+  }
+  const tagParam = params.get('tag')?.trim().slice(0, 32);
   const accountId = accountParam ? objectIdText(accountParam, 'account') : undefined;
   const categoryId = categoryParam ? objectIdText(categoryParam, 'category') : undefined;
+  const merchantId = merchantParam ? objectIdText(merchantParam, 'merchant') : undefined;
   const query = params.get('q')?.trim();
   if (query && query.length > 80)
     throw new InputValidationError('Search is limited to 80 characters.');
@@ -556,6 +1051,9 @@ export function parseTransactionFilters(params: URLSearchParams): TransactionFil
     ...(typeParam ? { type: typeParam as TransactionType } : {}),
     ...(accountId ? { accountId } : {}),
     ...(categoryId ? { categoryId } : {}),
+    ...(merchantId ? { merchantId } : {}),
+    ...(flagParam ? { flag: flagParam as TransactionFlag } : {}),
+    ...(tagParam ? { tag: tagParam } : {}),
     ...(from ? { from } : {}),
     ...(toDate ? { to: new Date(toDate.getTime() + 86_400_000) } : {}),
     page,
@@ -563,8 +1061,8 @@ export function parseTransactionFilters(params: URLSearchParams): TransactionFil
   };
 }
 
-export function parseObjectJson(raw: string): unknown {
-  if (raw.length > 16_384) {
+export function parseObjectJson(raw: string, maxBytes = 16_384): unknown {
+  if (raw.length > maxBytes) {
     throw new InputValidationError('Request body is too large.');
   }
   try {

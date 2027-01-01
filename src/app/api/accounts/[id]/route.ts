@@ -13,7 +13,11 @@ import {
   setAccountArchived,
   updateAccount,
 } from '@/features/finance/repository';
-import { InputValidationError, parseUpdateAccountInput } from '@/features/finance/validation';
+import {
+  InputValidationError,
+  parseMoneyInput,
+  parseUpdateAccountInput,
+} from '@/features/finance/validation';
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -50,8 +54,27 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         : jsonResponse({ error: 'Account not found.' }, 404);
     }
 
-    if (body.name !== undefined || body.institution !== undefined || body.type !== undefined) {
-      const patch = parseUpdateAccountInput(body);
+    if (
+      body.name !== undefined ||
+      body.institution !== undefined ||
+      body.type !== undefined ||
+      body.openingBalance !== undefined ||
+      body.openingBalanceMinorUnits !== undefined ||
+      body.openingBalanceDate !== undefined ||
+      body.creditLimitMinorUnits !== undefined ||
+      body.statementClosingDay !== undefined ||
+      body.paymentDueDay !== undefined
+    ) {
+      const normalizedBody: Record<string, unknown> = { ...body };
+      if (typeof body.openingBalance === 'string' && body.openingBalance.trim()) {
+        const existing = await getAccountDetail(principal.subject, id);
+        if (!existing) return jsonResponse({ error: 'Account not found.' }, 404);
+        normalizedBody.openingBalanceMinorUnits = parseMoneyInput(
+          body.openingBalance,
+          existing.account.currency,
+        );
+      }
+      const patch = parseUpdateAccountInput(normalizedBody);
       const account = await updateAccount(principal.subject, id, patch);
       return account
         ? jsonResponse({ account })

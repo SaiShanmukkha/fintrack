@@ -10,7 +10,7 @@ import { DashboardIcon } from './dashboard-icon';
 import { FinanceShell } from './finance-shell';
 import { useBalanceVisibility } from './use-balance-visibility';
 
-type DashboardData = {
+export type DashboardData = {
   report: FinancialReport;
   accountCount: number;
   recentTransactions: TransactionRecord[];
@@ -49,6 +49,7 @@ function dueLabel(date: string) {
 }
 
 function transactionKind(transaction: TransactionRecord) {
+  if (transaction.type === 'card-payment') return 'Card payment';
   if (transaction.type === 'loan-payment') return 'Loan payment';
   if (transaction.type === 'refund') return 'Refund';
   if (transaction.type === 'transfer')
@@ -58,7 +59,12 @@ function transactionKind(transaction: TransactionRecord) {
 
 function transactionAmount(transaction: TransactionRecord) {
   const value = money(transaction.amountMinorUnits, transaction.currency);
-  if (transaction.type === 'income' || transaction.type === 'refund') return `+${value}`;
+  if (
+    transaction.type === 'income' ||
+    transaction.type === 'refund' ||
+    transaction.type === 'card-payment'
+  )
+    return `+${value}`;
   if (transaction.type === 'expense' || transaction.type === 'loan-payment') return `−${value}`;
   return value;
 }
@@ -96,10 +102,10 @@ function CurrencyAmounts({
   );
 }
 
-export function Dashboard() {
+export function Dashboard({ initialData }: { initialData?: DashboardData } = {}) {
   const { data: session } = useSession();
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [data, setData] = useState<DashboardData | null>(initialData ?? null);
+  const [isLoading, setIsLoading] = useState(!initialData);
   const [error, setError] = useState('');
   const [showBalances, setShowBalances] = useBalanceVisibility();
   const canManage = session?.user.roles.includes('fintrack-admin') ?? false;
@@ -109,7 +115,9 @@ export function Dashboard() {
     const controller = new AbortController();
 
     async function loadDashboard() {
-      setIsLoading(true);
+      if (!initialData) {
+        setIsLoading(true);
+      }
       setError('');
       try {
         const response = await fetch('/api/dashboard', {
@@ -122,7 +130,7 @@ export function Dashboard() {
         }
         setData(result as DashboardData);
       } catch (loadError) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !initialData) {
           setError(
             loadError instanceof Error && loadError.message
               ? loadError.message
@@ -136,7 +144,7 @@ export function Dashboard() {
 
     void loadDashboard();
     return () => controller.abort();
-  }, []);
+  }, [initialData]);
 
   const currentMonthLabel = data ? monthLabel(data.report.from) : 'this month';
   const spendingCategories = useMemo(
