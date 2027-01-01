@@ -44,6 +44,8 @@ export type S3StorageConfig = {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
+  sessionToken?: string;
+  forcePathStyle?: boolean;
 };
 
 function stripTrailingSlashes(value: string): string {
@@ -56,17 +58,26 @@ function stripTrailingSlashes(value: string): string {
 
 export function getReceiptStorageConfig(): S3StorageConfig | null {
   const s3EndpointRaw = process.env.S3_ENDPOINT?.trim();
+  const s3Region = process.env.S3_REGION?.trim() || 'us-east-1';
   const s3Bucket = process.env.S3_BUCKET?.trim();
   const s3AccessKeyId = process.env.S3_ACCESS_KEY_ID?.trim();
   const s3SecretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim();
+  const s3SessionToken = process.env.S3_SESSION_TOKEN?.trim() || undefined;
+  const forcePathStyleEnv = process.env.S3_FORCE_PATH_STYLE?.trim().toLowerCase();
 
-  if (s3EndpointRaw && s3Bucket && s3AccessKeyId && s3SecretAccessKey) {
+  if (s3Bucket && s3AccessKeyId && s3SecretAccessKey) {
+    const endpoint = stripTrailingSlashes(s3EndpointRaw || `https://s3.${s3Region}.amazonaws.com`);
+    const isAwsEndpoint = /^https?:\/\/s3[.-][^/]*\.amazonaws\.com$/i.test(endpoint);
+    const forcePathStyle =
+      forcePathStyleEnv === 'true' ? true : forcePathStyleEnv === 'false' ? false : !isAwsEndpoint;
     return {
-      endpoint: stripTrailingSlashes(s3EndpointRaw),
-      region: process.env.S3_REGION?.trim() || 'us-east-1',
+      endpoint,
+      region: s3Region,
       bucket: s3Bucket,
       accessKeyId: s3AccessKeyId,
       secretAccessKey: s3SecretAccessKey,
+      ...(s3SessionToken ? { sessionToken: s3SessionToken } : {}),
+      forcePathStyle,
     };
   }
 
@@ -81,6 +92,7 @@ export function getReceiptStorageConfig(): S3StorageConfig | null {
       bucket: s3Bucket || process.env.MINIO_BUCKET?.trim() || 'fintrack-receipts',
       accessKeyId: s3AccessKeyId || minioUser,
       secretAccessKey: s3SecretAccessKey || minioPassword,
+      forcePathStyle: true,
     };
   }
 
@@ -191,45 +203,65 @@ function hmacSha256(key: Buffer | string, data: string): Buffer {
   return createHmac('sha256', key).update(data, 'utf8').digest();
 }
 
+function encodeS3Component(value: string): string {
+  return encodeURIComponent(value).replaceAll(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 function encodeS3Path(path: string): string {
-  return path
-    .split('/')
-    .map((segment) =>
-      encodeURIComponent(segment).replaceAll(
-        /[!'()*]/g,
-        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-      ),
-    )
-    .join('/');
+  return path.split('/').map(encodeS3Component).join('/');
 }
 
 export function signS3Request(input: {
   config: S3StorageConfig;
   method: 'GET' | 'PUT' | 'DELETE' | 'HEAD';
   key?: string;
+  query?: Record<string, string>;
   contentType?: string;
   body?: Uint8Array;
   now?: Date;
 }): { url: string; headers: Record<string, string> } {
-  const { config, method, key, contentType, body } = input;
+  const { config, method, key, query, contentType, body } = input;
   const now = input.now ?? new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
 
-  const objectPath = key ? `/${config.bucket}/${key}` : `/${config.bucket}`;
-  const encodedPath = encodeS3Path(objectPath);
   const endpointUrl = new URL(config.endpoint);
+  const usePathStyle = config.forcePathStyle !== false;
+  const host = usePathStyle ? endpointUrl.host : `${config.bucket}.${endpointUrl.host}`;
+  const origin = `${endpointUrl.protocol}//${host}`;
+  const objectPath = usePathStyle
+    ? key
+      ? `/${config.bucket}/${key}`
+      : `/${config.bucket}`
+    : key
+      ? `/${key}`
+      : '/';
+  const encodedPath = encodeS3Path(objectPath);
   const basePath = stripTrailingSlashes(endpointUrl.pathname);
   const canonicalUri = `${basePath}${encodedPath}`;
-  const url = `${endpointUrl.origin}${canonicalUri}`;
+  const canonicalQueryString = query
+    ? Object.entries(query)
+        .filter(([, value]) => value !== undefined)
+        .map(([k, v]) => [encodeS3Component(k), encodeS3Component(v)] as const)
+        .sort(([aKey, aVal], [bKey, bVal]) => aKey.localeCompare(bKey) || aVal.localeCompare(bVal))
+        .map(([k, v]) => `${k}=${v}`)
+        .join('&')
+    : '';
+  const url = canonicalQueryString
+    ? `${origin}${canonicalUri}?${canonicalQueryString}`
+    : `${origin}${canonicalUri}`;
 
   const payloadHash = sha256Hex(body ?? '');
   const headerEntries: Record<string, string> = {
-    host: endpointUrl.host,
+    host,
     'x-amz-content-sha256': payloadHash,
     'x-amz-date': amzDate,
   };
   if (contentType) headerEntries['content-type'] = contentType;
+  if (config.sessionToken) headerEntries['x-amz-security-token'] = config.sessionToken;
 
   const sortedNames = Object.keys(headerEntries).sort((a, b) => a.localeCompare(b));
   const canonicalHeaders = sortedNames
@@ -240,7 +272,7 @@ export function signS3Request(input: {
   const canonicalRequest = [
     method,
     canonicalUri,
-    '',
+    canonicalQueryString,
     canonicalHeaders,
     signedHeaders,
     payloadHash,
@@ -266,6 +298,7 @@ export function signS3Request(input: {
     Authorization: `AWS4-HMAC-SHA256 Credential=${config.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
   };
   if (contentType) headers['content-type'] = contentType;
+  if (config.sessionToken) headers['x-amz-security-token'] = config.sessionToken;
   return { url, headers };
 }
 
@@ -347,4 +380,82 @@ export async function deleteReceiptObject(storageKey: string): Promise<void> {
       `Could not remove receipt from storage (HTTP ${response.status}).`,
     );
   }
+}
+
+export type StoredReceiptObject = {
+  key: string;
+  lastModified: Date | null;
+};
+
+function decodeXmlEntities(value: string): string {
+  return value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&');
+}
+
+export function parseListObjectsV2Xml(xml: string): {
+  objects: StoredReceiptObject[];
+  isTruncated: boolean;
+  nextContinuationToken: string | null;
+} {
+  const objects: StoredReceiptObject[] = [];
+  const contentsRegex = /<Contents>([\s\S]*?)<\/Contents>/g;
+  let match: RegExpExecArray | null;
+  while ((match = contentsRegex.exec(xml)) !== null) {
+    const block = match[1];
+    const keyMatch = /<Key>([\s\S]*?)<\/Key>/.exec(block);
+    if (!keyMatch) continue;
+    const key = decodeXmlEntities(keyMatch[1].trim());
+    const lastModMatch = /<LastModified>([\s\S]*?)<\/LastModified>/.exec(block);
+    const parsedDate = lastModMatch ? new Date(lastModMatch[1].trim()) : null;
+    const lastModified = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null;
+    objects.push({ key, lastModified });
+  }
+  const truncatedMatch = /<IsTruncated>([\s\S]*?)<\/IsTruncated>/.exec(xml);
+  const isTruncated = truncatedMatch?.[1].trim().toLowerCase() === 'true';
+  const tokenMatch = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
+  const nextContinuationToken = tokenMatch ? decodeXmlEntities(tokenMatch[1].trim()) : null;
+  return { objects, isTruncated, nextContinuationToken };
+}
+
+export async function listReceiptObjects(
+  prefix = 'receipts/',
+  maxKeys = 500,
+): Promise<StoredReceiptObject[]> {
+  const config = getReceiptStorageConfig();
+  if (!config) return [];
+  const results: StoredReceiptObject[] = [];
+  let continuationToken: string | null = null;
+  let pages = 0;
+
+  while (results.length < maxKeys && pages < 10) {
+    pages += 1;
+    const remaining = Math.min(1000, maxKeys - results.length);
+    const query: Record<string, string> = {
+      'list-type': '2',
+      'max-keys': String(remaining),
+      prefix,
+    };
+    if (continuationToken) {
+      query['continuation-token'] = continuationToken;
+    }
+    const req = signS3Request({ config, method: 'GET', query });
+    const response = await fetch(req.url, { method: 'GET', headers: req.headers });
+    if (response.status === 404) return [];
+    if (!response.ok) {
+      throw new ReceiptStorageError(
+        `Could not list receipt objects from storage (HTTP ${response.status}).`,
+      );
+    }
+    const xml = await response.text();
+    const parsed = parseListObjectsV2Xml(xml);
+    results.push(...parsed.objects);
+    if (!parsed.isTruncated || !parsed.nextContinuationToken) break;
+    continuationToken = parsed.nextContinuationToken;
+  }
+
+  return results.slice(0, maxKeys);
 }
