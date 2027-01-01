@@ -94,7 +94,6 @@ export function ScrollToTopButton() {
       title="Scroll to top"
       tabIndex={visible ? 0 : -1}
     >
-      <span className="scroll-top-handle" aria-hidden="true" />
       <span className="scroll-top-icon" aria-hidden="true">
         <DashboardIcon name="arrow-up" size={16} />
       </span>

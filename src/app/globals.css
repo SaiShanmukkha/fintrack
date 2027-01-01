@@ -10648,73 +10648,63 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 12px 0 8px;
-  border: 1px solid var(--line);
+  justify-content: center;
+  height: 44px;
+  min-width: 30px;
+  padding: 0 7px 0 9px;
+  border: 1px solid rgba(20, 128, 94, 0.35);
   border-right: 0;
-  border-radius: 999px 0 0 999px;
-  background: var(--surface);
-  color: var(--foreground);
-  font-size: 12.5px;
+  border-radius: 14px 0 0 14px;
+  background: rgba(20, 128, 94, 0.12);
+  color: var(--green-dark);
+  font-size: 13px;
   font-weight: 650;
-  box-shadow: 0 10px 28px rgba(15, 23, 20, 0.14);
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(15, 23, 20, 0.12);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
   transform: translate3d(100%, 0, 0);
   transition:
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease,
+    right 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 220ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 160ms ease,
-    background-color 160ms ease,
-    box-shadow 180ms ease,
-    right 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    background 200ms ease,
+    color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    opacity 180ms ease;
   will-change: transform, opacity;
 }
 
 .scroll-top-btn.is-visible {
-  opacity: 0.92;
+  opacity: 0.94;
   pointer-events: auto;
-  /* Minimized to the right edge so the user sees the soft handle & chevron hint */
-  transform: translate3d(calc(100% - 22px), 0, 0);
+  transform: translate3d(0, 0, 0);
 }
 
 .scroll-top-btn.is-visible.is-expanded {
   right: 24px;
   opacity: 1;
-  padding: 0 15px 0 12px;
-  border-right: 1px solid var(--green);
-  border-color: var(--green);
+  padding: 0 16px 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--green-dark);
-  box-shadow: 0 14px 34px rgba(15, 23, 20, 0.18);
+  background: linear-gradient(135deg, #17966e 0%, #0e7051 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 28px rgba(14, 112, 81, 0.34);
   transform: translate3d(0, 0, 0);
 }
 
 .scroll-top-btn.is-visible.is-expanded:hover {
-  background: var(--green);
-  color: #ffffff;
+  background: linear-gradient(135deg, #1aa67a 0%, #117e5b 100%);
+  box-shadow: 0 16px 34px rgba(14, 112, 81, 0.42);
   transform: translate3d(0, -2px, 0);
 }
 
-.scroll-top-handle {
-  width: 3px;
-  height: 16px;
-  border-radius: 999px;
-  background: var(--green);
-  opacity: 0.75;
-  flex: 0 0 auto;
-  transition:
-    opacity 180ms ease,
-    width 180ms ease;
-}
-
-.scroll-top-btn.is-expanded .scroll-top-handle {
-  width: 0;
-  opacity: 0;
+.scroll-top-btn.is-visible.is-expanded:active {
+  transform: translate3d(0, 0, 0) scale(0.97);
 }
 
 .scroll-top-icon {
@@ -10725,20 +10715,42 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
 }
 
 .scroll-top-label {
+  display: inline-block;
+  max-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  opacity: 0;
   white-space: nowrap;
+  transition:
+    max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.scroll-top-btn.is-expanded .scroll-top-label {
+  max-width: 44px;
+  margin-left: 6px;
+  opacity: 1;
 }
 
 :root[data-theme='dark'] .scroll-top-btn {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  border-color: rgba(45, 212, 160, 0.32);
+  background: rgba(20, 128, 94, 0.24);
+  color: #7ee7be;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
 }
 
 :root[data-theme='dark'] .scroll-top-btn.is-visible.is-expanded {
-  color: #7ee7be;
+  border-color: rgba(126, 231, 190, 0.28);
+  background: linear-gradient(135deg, #1b9f75 0%, #117556 100%);
+  color: #ffffff;
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(126, 231, 190, 0.14);
 }
 
 :root[data-theme='dark'] .scroll-top-btn.is-visible.is-expanded:hover {
-  background: var(--green);
-  color: #ffffff;
+  background: linear-gradient(135deg, #21b284 0%, #158763 100%);
 }
 
 @media (max-width: 600px) {
@@ -10746,22 +10758,27 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
     bottom: calc(74px + env(safe-area-inset-bottom));
   }
 
-  /* On touch devices without hover proximity, show compact pill cleanly when scrolled */
   .scroll-top-btn.is-visible {
     right: 16px;
-    padding: 0 12px;
-    border-right: 1px solid var(--line);
+    padding: 0 14px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 999px;
+    background: linear-gradient(135deg, #17966e 0%, #0e7051 100%);
+    color: #ffffff;
+    box-shadow: 0 10px 24px rgba(14, 112, 81, 0.34);
     transform: translate3d(0, 0, 0);
   }
 
-  .scroll-top-handle {
-    display: none;
+  .scroll-top-btn.is-visible .scroll-top-label {
+    max-width: 44px;
+    margin-left: 6px;
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scroll-top-btn {
+  .scroll-top-btn,
+  .scroll-top-label {
     transition: opacity 120ms ease;
   }
 }
