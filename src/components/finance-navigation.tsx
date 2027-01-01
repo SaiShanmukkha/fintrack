@@ -10,7 +10,10 @@ const navItems = [
   { label: 'Overview', icon: 'grid', href: '/' },
   { label: 'Accounts', icon: 'wallet', href: '/accounts' },
   { label: 'Categories', icon: 'receipt', href: '/categories' },
+  { label: 'Merchants', icon: 'bag', href: '/merchants' },
   { label: 'Transactions', icon: 'activity', href: '/transactions' },
+  { label: 'Timeline', icon: 'history', href: '/timeline' },
+  { label: 'Budgets', icon: 'shield', href: '/budgets' },
   { label: 'Recurring', icon: 'calendar', href: '/recurring' },
   { label: 'Loans', icon: 'credit-card', href: '/loans' },
   { label: 'Reports', icon: 'chart', href: '/reports' },
@@ -50,7 +53,13 @@ export function FinanceSidebar() {
   );
 
   function toggleSidebar() {
-    localStorage.setItem('fintrack-sidebar', collapsed ? 'expanded' : 'collapsed');
+    const next = collapsed ? 'expanded' : 'collapsed';
+    localStorage.setItem('fintrack-sidebar', next);
+    if (next === 'collapsed') {
+      document.documentElement.dataset.sidebar = 'collapsed';
+    } else {
+      delete document.documentElement.dataset.sidebar;
+    }
     window.dispatchEvent(new Event('fintrack-sidebar-change'));
   }
 

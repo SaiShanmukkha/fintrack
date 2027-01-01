@@ -10,7 +10,7 @@ import { DashboardIcon } from './dashboard-icon';
 import { FinanceShell } from './finance-shell';
 import { useBalanceVisibility } from './use-balance-visibility';
 
-type DashboardData = {
+export type DashboardData = {
   report: FinancialReport;
   accountCount: number;
   recentTransactions: TransactionRecord[];
@@ -96,16 +96,17 @@ function CurrencyAmounts({
   );
 }
 
-export function Dashboard() {
+export function Dashboard({ initialData }: { initialData?: DashboardData } = {}) {
   const { data: session } = useSession();
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [data, setData] = useState<DashboardData | null>(initialData ?? null);
+  const [isLoading, setIsLoading] = useState(!initialData);
   const [error, setError] = useState('');
   const [showBalances, setShowBalances] = useBalanceVisibility();
   const canManage = session?.user.roles.includes('fintrack-admin') ?? false;
   const firstName = session?.user.name?.trim().split(/\s+/)[0];
 
   useEffect(() => {
+    if (initialData) return;
     const controller = new AbortController();
 
     async function loadDashboard() {
@@ -136,7 +137,7 @@ export function Dashboard() {
 
     void loadDashboard();
     return () => controller.abort();
-  }, []);
+  }, [initialData]);
 
   const currentMonthLabel = data ? monthLabel(data.report.from) : 'this month';
   const spendingCategories = useMemo(

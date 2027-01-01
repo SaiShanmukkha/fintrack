@@ -3,11 +3,12 @@ import type { Session } from 'next-auth';
 import { connection } from 'next/server';
 import { Suspense, type ReactNode } from 'react';
 import { AuthSessionProvider } from '@/components/auth-session-provider';
+import { PageLoading } from '@/components/page-loading';
 import { isFinanceAuthConfigured, isIdentityAdminAuthConfigured } from '@/auth-config';
 import './globals.css';
 
 const themeInitScript =
-  "try{var t=localStorage.getItem('fintrack-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch{}";
+  "try{var t=localStorage.getItem('fintrack-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;if(localStorage.getItem('fintrack-sidebar')==='collapsed'){document.documentElement.dataset.sidebar='collapsed';}}catch{}";
 
 export const metadata: Metadata = {
   title: 'FinTrack | Personal finance, in focus',
@@ -61,7 +62,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-full flex flex-col">
-        <Suspense fallback={null}>
+        <Suspense fallback={<PageLoading />}>
           <RequestSession>{children}</RequestSession>
         </Suspense>
       </body>
