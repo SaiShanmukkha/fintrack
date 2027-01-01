@@ -587,6 +587,8 @@ export const defaultCategories: CreateCategoryInput[] = [
   { name: 'Investments', type: 'income', icon: 'chart', color: 'purple' },
   { name: 'Interest and dividends', type: 'income', icon: 'chart', color: 'blue' },
   { name: 'Refunds and reimbursements', type: 'income', icon: 'receipt', color: 'orange' },
+  { name: 'Gifts and support', type: 'income', icon: 'heart', color: 'green' },
+  { name: 'Repayments received', type: 'income', icon: 'repeat', color: 'blue' },
   { name: 'Other income', type: 'income', icon: 'plus', color: 'gray' },
   { name: 'Housing', type: 'expense', icon: 'home', color: 'blue' },
   { name: 'Groceries', type: 'expense', icon: 'basket', color: 'green' },
@@ -606,6 +608,8 @@ export const defaultCategories: CreateCategoryInput[] = [
   { name: 'Subscriptions', type: 'expense', icon: 'repeat', color: 'purple' },
   { name: 'Travel', type: 'expense', icon: 'car', color: 'blue' },
   { name: 'Education and certifications', type: 'expense', icon: 'briefcase', color: 'orange' },
+  { name: 'Gifts and support', type: 'expense', icon: 'heart', color: 'pink' },
+  { name: 'Personal lending', type: 'expense', icon: 'repeat', color: 'orange' },
   { name: 'Taxes', type: 'expense', icon: 'receipt', color: 'gray' },
   { name: 'Other expense', type: 'expense', icon: 'dots', color: 'gray' },
 ];
