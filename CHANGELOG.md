@@ -4,6 +4,13 @@ FinTrack follows [Semantic Versioning](https://semver.org/) and
 [Conventional Commits](https://www.conventionalcommits.org/). Release Please updates this file,
 the package version, and the GitHub release notes from merged commit history.
 
+## [0.11.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.10.0...fintrack-v0.11.0) (2027-01-02)
+
+
+### Features
+
+* voided toggle, payment methods, form drafts, category icons, and account tx modal ([#41](https://github.com/SaiShanmukkha/fintrack/issues/41)) ([0375ba1](https://github.com/SaiShanmukkha/fintrack/commit/0375ba10fb9517e3d110d634f6836f5626eb6fff))
+
 ## [0.10.0](https://github.com/SaiShanmukkha/fintrack/compare/fintrack-v0.9.0...fintrack-v0.10.0) (2027-01-01)
 
 
