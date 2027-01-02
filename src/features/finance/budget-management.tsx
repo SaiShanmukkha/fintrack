@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import {
+  FormDiscardDialog,
+  FormDraftBanner,
+  useUncontrolledFormDraft,
+} from '@/components/form-draft-guard';
 import { useToast } from '@/components/toast-provider';
 import { formatMoney } from '@/lib/format-money';
 import type { BudgetRecord, CategoryRecord } from './types';
@@ -24,6 +29,7 @@ export function BudgetManagement() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [currency, setCurrency] = useState('USD');
+  const budgetDraft = useUncontrolledFormDraft('budget', showForm);
   const [pendingDelete, setPendingDelete] = useState<BudgetRecord | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -87,6 +93,7 @@ export function BudgetManagement() {
       const message = `Monthly budget saved for ${body.budget.categoryName}.`;
       setSuccess(message);
       toast.success(message);
+      budgetDraft.clearDraft(true);
       setShowForm(false);
       formElement.reset();
       await loadData();
@@ -140,8 +147,15 @@ export function BudgetManagement() {
             className="primary-button"
             type="button"
             onClick={() => {
-              setShowForm((open) => !open);
-              setError('');
+              if (showForm) {
+                budgetDraft.requestClose(() => {
+                  setShowForm(false);
+                  setError('');
+                });
+              } else {
+                setShowForm(true);
+                setError('');
+              }
             }}
           >
             <DashboardIcon name="plus" size={18} />
@@ -176,7 +190,21 @@ export function BudgetManagement() {
               <p>If a budget already exists for that category and currency, it will be updated.</p>
             </div>
           </div>
-          <form className="finance-form" onSubmit={saveBudget}>
+          <FormDraftBanner
+            visible={budgetDraft.hasDraft || budgetDraft.isDirty}
+            restored={budgetDraft.draftRestored}
+            onClear={() => {
+              budgetDraft.clearDraft(true);
+              setCurrency('USD');
+            }}
+          />
+          <form
+            ref={(el) => budgetDraft.attachForm(el)}
+            className="finance-form"
+            onSubmit={saveBudget}
+            onInput={budgetDraft.handleFormChange}
+            onChange={budgetDraft.handleFormChange}
+          >
             <label className="form-field">
               <span>
                 Expense category <b>*</b>
@@ -224,9 +252,23 @@ export function BudgetManagement() {
             </label>
             <div className="form-actions">
               <span>Budgets track posted expenses net of refunds.</span>
-              <button className="primary-button" type="submit">
-                Save budget <DashboardIcon name="arrow-up" size={15} />
-              </button>
+              <div className="form-actions-buttons">
+                <button
+                  className="filter-button"
+                  type="button"
+                  onClick={() =>
+                    budgetDraft.requestClose(() => {
+                      setShowForm(false);
+                      setError('');
+                    })
+                  }
+                >
+                  Cancel
+                </button>
+                <button className="primary-button" type="submit">
+                  Save budget <DashboardIcon name="arrow-up" size={15} />
+                </button>
+              </div>
             </div>
           </form>
         </section>
@@ -327,6 +369,11 @@ export function BudgetManagement() {
         busy={isSubmitting}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setPendingDelete(null)}
+      />
+      <FormDiscardDialog
+        open={budgetDraft.confirmOpen}
+        onConfirm={budgetDraft.confirmDiscard}
+        onCancel={budgetDraft.cancelDiscard}
       />
     </div>
   );

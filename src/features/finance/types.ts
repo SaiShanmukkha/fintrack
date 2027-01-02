@@ -19,7 +19,88 @@ export const transactionFlags = [
   'disputed',
 ] as const;
 
+export const paymentMethods = [
+  'card',
+  'apple-pay',
+  'google-pay',
+  'samsung-pay',
+  'zelle',
+  'venmo',
+  'paypal',
+  'cash',
+  'direct-deposit',
+  'ach',
+  'check',
+  'wire',
+  'other',
+] as const;
+
+export type PaymentMethod = (typeof paymentMethods)[number];
+
+export const paymentMethodLabels: Record<PaymentMethod, string> = {
+  card: 'Card',
+  'apple-pay': 'Apple Pay',
+  'google-pay': 'Google Pay',
+  'samsung-pay': 'Samsung Pay',
+  zelle: 'Zelle',
+  venmo: 'Venmo',
+  paypal: 'PayPal',
+  cash: 'Cash',
+  'direct-deposit': 'Direct deposit',
+  ach: 'ACH / Bank transfer',
+  check: 'Check',
+  wire: 'Wire transfer',
+  other: 'Other',
+};
+
 export const categoryTypes = ['income', 'expense'] as const;
+
+export const categoryIconOptions = [
+  { value: 'home', label: 'Home' },
+  { value: 'basket', label: 'Groceries' },
+  { value: 'utensils', label: 'Dining' },
+  { value: 'coffee', label: 'Coffee' },
+  { value: 'car', label: 'Car' },
+  { value: 'fuel', label: 'Fuel' },
+  { value: 'plane', label: 'Travel' },
+  { value: 'bolt', label: 'Utilities' },
+  { value: 'wifi', label: 'Internet' },
+  { value: 'phone', label: 'Phone' },
+  { value: 'tv', label: 'Streaming' },
+  { value: 'music', label: 'Music' },
+  { value: 'gamepad', label: 'Gaming' },
+  { value: 'bag', label: 'Shopping' },
+  { value: 'shirt', label: 'Clothing' },
+  { value: 'gift', label: 'Gifts' },
+  { value: 'heart', label: 'Health' },
+  { value: 'pill', label: 'Medical' },
+  { value: 'dumbbell', label: 'Fitness' },
+  { value: 'paw', label: 'Pets' },
+  { value: 'baby', label: 'Family' },
+  { value: 'book', label: 'Books' },
+  { value: 'graduation', label: 'Education' },
+  { value: 'wrench', label: 'Repairs' },
+  { value: 'shield', label: 'Insurance' },
+  { value: 'repeat', label: 'Subscriptions' },
+  { value: 'receipt', label: 'Bills' },
+  { value: 'briefcase', label: 'Work' },
+  { value: 'landmark', label: 'Bank & Tax' },
+  { value: 'piggy', label: 'Savings' },
+  { value: 'coins', label: 'Cash' },
+  { value: 'wallet', label: 'Wallet' },
+  { value: 'credit-card', label: 'Card' },
+  { value: 'chart', label: 'Investments' },
+  { value: 'calendar', label: 'Schedule' },
+  { value: 'tag', label: 'Tags' },
+  { value: 'sparkle', label: 'Bonus' },
+  { value: 'plus', label: 'Income' },
+  { value: 'dots', label: 'Other' },
+] as const;
+
+export type CategoryIconName = (typeof categoryIconOptions)[number]['value'];
+export const categoryIconNames: readonly CategoryIconName[] = categoryIconOptions.map(
+  (option) => option.value,
+);
 export const transactionTypes = [
   'income',
   'expense',
@@ -167,6 +248,7 @@ export type CsvImportRowInput = {
   notes?: string;
   flag?: TransactionFlag | null;
   tags?: string[];
+  paymentMethod?: PaymentMethod | null;
   transactionDate: Date;
 };
 
@@ -394,6 +476,7 @@ export type TransactionRecord = {
   notes: string;
   flag: TransactionFlag | null;
   tags: string[];
+  paymentMethod: PaymentMethod | null;
   transactionDate: string;
   transactionTime: string | null;
   voidedAt: string | null;
@@ -409,6 +492,7 @@ export type UpdateTransactionInput = {
   notes?: string;
   flag?: TransactionFlag | null;
   tags?: string[];
+  paymentMethod?: PaymentMethod | null;
   transactionDate?: Date;
   categoryId?: string;
   merchantId?: string | null;
@@ -507,6 +591,7 @@ export type CreateLoanPaymentInput = {
   notes: string;
   flag?: TransactionFlag | null;
   tags?: string[];
+  paymentMethod?: PaymentMethod | null;
   transactionDate: Date;
 };
 
@@ -525,6 +610,7 @@ export type CreateTransactionInput = {
   notes: string;
   flag?: TransactionFlag | null;
   tags?: string[];
+  paymentMethod?: PaymentMethod | null;
   transactionDate: Date;
 };
 
@@ -541,6 +627,7 @@ export type CreateRefundInput = {
   notes: string;
   flag?: TransactionFlag | null;
   tags?: string[];
+  paymentMethod?: PaymentMethod | null;
   transactionDate: Date;
 };
 
@@ -584,8 +671,10 @@ export type TransactionFilters = {
   merchantId?: string;
   flag?: TransactionFlag;
   tag?: string;
+  paymentMethod?: PaymentMethod;
   from?: Date;
   to?: Date;
+  includeVoided?: boolean;
   page?: number;
   pageSize?: number;
 };

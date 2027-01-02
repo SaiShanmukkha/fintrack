@@ -69,7 +69,7 @@ async function AuthenticatedHome() {
       const [report, accounts, ledger, schedules] = await Promise.all([
         getFinancialReport(ownerId, 'this-month'),
         listAccounts(ownerId),
-        listTransactions(ownerId, { page: 1, pageSize: 5 }),
+        listTransactions(ownerId, { page: 1, pageSize: 5, includeVoided: false }),
         listRecurringSchedules(ownerId),
       ]);
       const upcomingSchedules = schedules

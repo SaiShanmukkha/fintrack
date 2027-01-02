@@ -13,8 +13,11 @@ import { ReceiptViewerModal } from '@/components/receipt-viewer-modal';
 import { useToast } from '@/components/toast-provider';
 import { formatMoney } from '@/lib/format-money';
 import {
+  paymentMethodLabels,
+  paymentMethods,
   transactionFlags,
   type CategoryRecord,
+  type PaymentMethod,
   type TransactionDetailRecord,
   type TransactionFlag,
   type TransactionReceiptRecord,
@@ -63,6 +66,7 @@ type PendingAction =
         description: string;
         notes: string;
         flag: TransactionFlag | null;
+        paymentMethod: PaymentMethod | null;
         tags: string[];
         transactionDate: string;
         transactionTime?: string;
@@ -88,6 +92,7 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editFlag, setEditFlag] = useState<TransactionFlag | ''>('');
+  const [editPaymentMethod, setEditPaymentMethod] = useState<PaymentMethod | ''>('');
   const [editTags, setEditTags] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [viewingReceipt, setViewingReceipt] = useState<TransactionReceiptRecord | null>(null);
@@ -110,6 +115,7 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
       setEditCategoryId(nextDetail.transaction.categoryId ?? '');
       setEditNotes(nextDetail.transaction.notes);
       setEditFlag(nextDetail.transaction.flag ?? '');
+      setEditPaymentMethod(nextDetail.transaction.paymentMethod ?? '');
       setEditTags(nextDetail.transaction.tags.join(', '));
       if (catRes.ok) {
         const catBody = await catRes.json();
@@ -142,6 +148,7 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
         description: editDescription.trim(),
         notes: editNotes.trim(),
         flag: editFlag || null,
+        paymentMethod: editPaymentMethod || null,
         tags: editTags
           .split(',')
           .map((t) => t.trim())
@@ -277,8 +284,13 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
             <div>
               <p className="eyebrow">{transaction.type.replace('-', ' ').toUpperCase()}</p>
               <h1>{transaction.description}</h1>
-              {(transaction.flag || transaction.tags.length > 0) && (
+              {(transaction.flag || transaction.paymentMethod || transaction.tags.length > 0) && (
                 <div className="entity-title-row" style={{ marginTop: 6 }}>
+                  {transaction.paymentMethod && (
+                    <span className="status-pill muted">
+                      {paymentMethodLabels[transaction.paymentMethod]}
+                    </span>
+                  )}
                   {transaction.flag && (
                     <span className={`status-pill ${flagTone(transaction.flag)}`}>
                       {flagLabels[transaction.flag]}
@@ -426,6 +438,22 @@ export function TransactionDetail({ transactionId }: { transactionId: string }) 
                     </select>
                   </label>
                 )}
+                <label className="form-field">
+                  <span>Payment method</span>
+                  <select
+                    value={editPaymentMethod}
+                    onChange={(event) =>
+                      setEditPaymentMethod(event.target.value as PaymentMethod | '')
+                    }
+                  >
+                    <option value="">N/A</option>
+                    {paymentMethods.map((method) => (
+                      <option value={method} key={method}>
+                        {paymentMethodLabels[method]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label className="form-field">
                   <span>Mark / flag</span>
                   <select

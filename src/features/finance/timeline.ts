@@ -97,7 +97,7 @@ export function buildAccountTimeline(
     ...statementsByMonth.keys(),
     ...(openingYm ? [openingYm] : []),
     todayYearMonth,
-  ].sort();
+  ].sort((a, b) => a.localeCompare(b));
 
   const minMonth = allKeys[0] ?? todayYearMonth;
   const maxMonth = allKeys[allKeys.length - 1] ?? todayYearMonth;

@@ -280,6 +280,24 @@ describe('finance input validation', () => {
       type: 'expense',
     });
     expect(parseTransactionFilters(new URLSearchParams('type=refund')).type).toBe('refund');
+    expect(parseTransactionFilters(new URLSearchParams('includeVoided=false')).includeVoided).toBe(
+      false,
+    );
+    expect(parseTransactionFilters(new URLSearchParams('includeVoided=true')).includeVoided).toBe(
+      true,
+    );
+    expect(
+      parseTransactionFilters(new URLSearchParams('paymentMethod=apple-pay')).paymentMethod,
+    ).toBe('apple-pay');
+    expect(() => parseTransactionFilters(new URLSearchParams('paymentMethod=bitcoin'))).toThrow(
+      'Choose a valid payment method.',
+    );
+    expect(
+      parseTransactionFilters(new URLSearchParams('paymentMethod=apple-pay')).paymentMethod,
+    ).toBe('apple-pay');
+    expect(() => parseTransactionFilters(new URLSearchParams('paymentMethod=bitcoin'))).toThrow(
+      'Choose a valid payment method.',
+    );
     expect(() =>
       parseTransactionFilters(new URLSearchParams('from=2026-03-01&to=2026-02-01')),
     ).toThrow('End date must be on or after the start date.');

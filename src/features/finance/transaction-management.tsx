@@ -4,29 +4,24 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DashboardIcon } from '@/components/dashboard-icon';
-import { DateTimePicker } from '@/components/date-time-picker';
 import { ScrollToTopButton } from '@/components/scroll-to-top-button';
 import { useCanManageFinance } from '@/components/auth-controls';
-import { AutosuggestInput } from '@/components/autosuggest-input';
-import { MarkdownNotesEditor } from '@/components/markdown-notes-editor';
 import { TransactionQuickViewModal } from '@/components/transaction-quick-view-modal';
 import { useToast } from '@/components/toast-provider';
 import { formatMoney } from '@/lib/format-money';
 import { markdownPlainPreview } from '@/lib/markdown';
+import { TransactionEntryForm } from './transaction-entry-form';
 import {
+  paymentMethodLabels,
+  paymentMethods,
   transactionFlags,
   type AccountRecord,
   type CategoryRecord,
   type CsvImportResult,
-  type IncomeDeductionInput,
-  type IncomeDeductionKind,
-  type IncomeDeductionPayer,
-  type ManualTransactionType,
   type PaycheckTemplateRecord,
   type SuggestionsPayload,
   type TransactionFlag,
   type TransactionRecord,
-  type TransactionSplitInput,
 } from './types';
 
 const flagLabels: Record<TransactionFlag, string> = {
@@ -50,11 +45,10 @@ type FilterDraft = {
   accountId: string;
   merchantId: string;
   flag: string;
+  paymentMethod: string;
   from: string;
   to: string;
 };
-type DeductionDraft = IncomeDeductionInput & { id: string };
-type SplitDraft = TransactionSplitInput & { id: string };
 type ParsedCsvRow = {
   transactionDate: string;
   transactionTime: string;
@@ -191,23 +185,13 @@ function localDateString(date: Date): string {
   return new Date(date.getTime() - offset).toISOString().slice(0, 10);
 }
 
-function localTimeString(date: Date): string {
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-function moneyInputValue(minorUnits: number, currency: string): string {
-  const fractionDigits =
-    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
-      .maximumFractionDigits ?? 2;
-  return (minorUnits / 10 ** fractionDigits).toFixed(fractionDigits);
-}
-
 const emptyFilters: FilterDraft = {
   query: '',
   type: '',
   accountId: '',
   merchantId: '',
   flag: '',
+  paymentMethod: '',
   from: '',
   to: '',
 };
@@ -228,6 +212,15 @@ function initialFiltersFromUrl(): FilterDraft {
   };
 }
 
+function initialEntryPrefillFromUrl(): { openForm: boolean; accountId: string } {
+  if (typeof window === 'undefined') return { openForm: false, accountId: '' };
+  const params = new URLSearchParams(window.location.search);
+  const openForm = params.get('new') === '1';
+  const rawAccountId = params.get('prefillAccountId') ?? params.get('accountId');
+  const accountId = rawAccountId && /^[a-f\d]{24}$/i.test(rawAccountId) ? rawAccountId : '';
+  return { openForm, accountId };
+}
+
 function defaultDateForFilters(filters: FilterDraft): string {
   const todayStr = localDateString(new Date());
   if (filters.from && (todayStr < filters.from || (filters.to && todayStr > filters.to))) {
@@ -245,28 +238,16 @@ export function TransactionManagement() {
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [receiptStorageConfigured, setReceiptStorageConfigured] = useState(false);
   const [total, setTotal] = useState(0);
+  const [voidedCount, setVoidedCount] = useState(0);
+  const [showVoided, setShowVoided] = useState(false);
   const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [type, setType] = useState<ManualTransactionType>('expense');
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [initialPrefill] = useState(initialEntryPrefillFromUrl);
+  const initialPrefillRef = useRef(initialPrefill);
+  const [showForm, setShowForm] = useState(initialPrefill.openForm);
   const [refundTarget, setRefundTarget] = useState<TransactionRecord | null>(null);
-  const [sourceAccountId, setSourceAccountId] = useState('');
-  const [destinationAccountId, setDestinationAccountId] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [merchantName, setMerchantName] = useState('');
-  const [refundMode, setRefundMode] = useState<'existing' | 'new-gift-card'>('existing');
-  const [cardPaymentMode, setCardPaymentMode] = useState<'account' | 'cash'>('account');
-  const [giftCardName, setGiftCardName] = useState('');
-  const [giftCardInstitution, setGiftCardInstitution] = useState('');
-  const [showIncomeBreakdown, setShowIncomeBreakdown] = useState(false);
-  const [grossAmount, setGrossAmount] = useState('');
-  const [deductionDrafts, setDeductionDrafts] = useState<DeductionDraft[]>([]);
   const [paycheckTemplates, setPaycheckTemplates] = useState<PaycheckTemplateRecord[]>([]);
-  const [amountInput, setAmountInput] = useState('');
-  const [descriptionInput, setDescriptionInput] = useState('');
-  const [showSplitMode, setShowSplitMode] = useState(false);
-  const [splitDrafts, setSplitDrafts] = useState<SplitDraft[]>([]);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [csvRows, setCsvRows] = useState<ParsedCsvRow[]>([]);
   const [csvAccountId, setCsvAccountId] = useState('');
@@ -274,12 +255,6 @@ export function TransactionManagement() {
   const [csvIncomeCategoryId, setCsvIncomeCategoryId] = useState('');
   const [isImportingCsv, setIsImportingCsv] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestionsPayload>(emptySuggestions);
-  const [transactionDate, setTransactionDate] = useState('');
-  const [transactionTime, setTransactionTime] = useState('');
-  const [notes, setNotes] = useState('');
-  const [flagInput, setFlagInput] = useState<TransactionFlag | ''>('');
-  const [tagsInput, setTagsInput] = useState('');
-  const [pendingReceipts, setPendingReceipts] = useState<File[]>([]);
   const [draftFilters, setDraftFilters] = useState<FilterDraft>(initialFiltersFromUrl);
   const [activeFilters, setActiveFilters] = useState<FilterDraft>(initialFiltersFromUrl);
   const initialFiltersRef = useRef(activeFilters);
@@ -287,20 +262,14 @@ export function TransactionManagement() {
   const [quickViewTxId, setQuickViewTxId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const idempotencyKey = useRef<string | null>(null);
-  const isRefunding = refundTarget !== null;
 
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
-  const visibleCategories = useMemo(
-    () => categories.filter((category) => !category.archived && category.type === type),
-    [categories, type],
-  );
-  const sourceAccount = activeAccounts.find((account) => account.id === sourceAccountId);
   const activeFilterCount = [
     activeFilters.type,
     activeFilters.accountId,
     activeFilters.merchantId,
     activeFilters.flag,
+    activeFilters.paymentMethod,
     activeFilters.from,
     activeFilters.to,
   ].filter(Boolean).length;
@@ -310,22 +279,27 @@ export function TransactionManagement() {
     draftFilters.accountId ||
     draftFilters.merchantId ||
     draftFilters.flag ||
+    draftFilters.paymentMethod ||
     draftFilters.from ||
     draftFilters.to,
   );
   const hasActiveFilters = Boolean(activeFilters.query.trim() || activeFilterCount > 0);
-  const destinationAccounts = activeAccounts.filter(
-    (account) => account.id !== sourceAccountId && account.currency === sourceAccount?.currency,
-  );
 
   const loadTransactions = useCallback(
-    async (requestedPage = page) => {
-      const params = new URLSearchParams({ page: String(requestedPage) });
+    async (requestedPage = 1, append = false) => {
+      if (append) {
+        setIsLoadingMore(true);
+      }
+      const params = new URLSearchParams({
+        page: String(requestedPage),
+        includeVoided: String(showVoided),
+      });
       if (activeFilters.query.trim()) params.set('q', activeFilters.query.trim());
       if (activeFilters.type) params.set('type', activeFilters.type);
       if (activeFilters.accountId) params.set('accountId', activeFilters.accountId);
       if (activeFilters.merchantId) params.set('merchantId', activeFilters.merchantId);
       if (activeFilters.flag) params.set('flag', activeFilters.flag);
+      if (activeFilters.paymentMethod) params.set('paymentMethod', activeFilters.paymentMethod);
       if (activeFilters.from) params.set('from', activeFilters.from);
       if (activeFilters.to) params.set('to', activeFilters.to);
       try {
@@ -334,17 +308,25 @@ export function TransactionManagement() {
         });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error ?? 'Could not load transactions.');
-        setTransactions(body.transactions as TransactionRecord[]);
+        const incoming = body.transactions as TransactionRecord[];
+        setTransactions((current) => {
+          if (!append) return incoming;
+          const seen = new Set(current.map((item) => item.id));
+          return [...current, ...incoming.filter((item) => !seen.has(item.id))];
+        });
+        setPage(requestedPage);
         setTotal(body.total as number);
+        setVoidedCount(Number(body.voidedCount ?? 0));
         setReceiptStorageConfigured(Boolean(body.receiptStorageConfigured));
         setError('');
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Could not load transactions.');
       } finally {
         setIsLoading(false);
+        setIsLoadingMore(false);
       }
     },
-    [activeFilters, page],
+    [activeFilters, showVoided],
   );
 
   useEffect(() => {
@@ -356,7 +338,7 @@ export function TransactionManagement() {
   useEffect(() => {
     // The request resolves after rendering and populates the transaction history.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadTransactions();
+    void loadTransactions(1, false);
   }, [loadTransactions]);
 
   useEffect(() => {
@@ -394,22 +376,14 @@ export function TransactionManagement() {
           loadedCategories.find((category) => !category.archived && category.type === 'income')
             ?.id ?? '';
         const initFilters = initialFiltersRef.current;
-        const preferredAccountId =
-          initFilters.accountId &&
-          loadedAccounts.some(
-            (account) => account.id === initFilters.accountId && !account.archived,
-          )
-            ? initFilters.accountId
-            : firstActiveAccountId;
-        const defaultEntryDate = defaultDateForFilters(initFilters);
-        setSourceAccountId(preferredAccountId);
+        const requestedAccountId = initialPrefillRef.current.accountId || initFilters.accountId;
+        const preferredAccount = requestedAccountId
+          ? loadedAccounts.find((account) => account.id === requestedAccountId && !account.archived)
+          : undefined;
+        const preferredAccountId = preferredAccount?.id ?? firstActiveAccountId;
         setCsvAccountId(preferredAccountId);
         setCsvExpenseCategoryId(firstExpenseCatId);
         setCsvIncomeCategoryId(firstIncomeCatId);
-        setDestinationAccountId('');
-        setCategoryId(firstExpenseCatId);
-        setTransactionDate(defaultEntryDate);
-        setTransactionTime(localTimeString(new Date()));
       } catch (loadError) {
         if (!cancelled) {
           setError(loadError instanceof Error ? loadError.message : 'Could not load form options.');
@@ -421,156 +395,6 @@ export function TransactionManagement() {
       cancelled = true;
     };
   }, []);
-
-  const creditCardAccounts = activeAccounts.filter((account) => account.type === 'credit-card');
-  const selectedCreditCard = creditCardAccounts.find(
-    (account) => account.id === destinationAccountId,
-  );
-  const cardPaymentSourceAccounts = activeAccounts.filter(
-    (account) =>
-      account.id !== destinationAccountId &&
-      account.type !== 'credit-card' &&
-      (!selectedCreditCard || account.currency === selectedCreditCard.currency),
-  );
-
-  function changeType(nextType: ManualTransactionType) {
-    setType(nextType);
-    if (nextType === 'card-payment') {
-      const firstCard = creditCardAccounts[0];
-      if (firstCard) {
-        setDestinationAccountId(firstCard.id);
-        const matchingSource = activeAccounts.find(
-          (acc) => acc.type !== 'credit-card' && acc.currency === firstCard.currency,
-        );
-        if (matchingSource) {
-          setSourceAccountId(matchingSource.id);
-          setCardPaymentMode('account');
-        } else {
-          setCardPaymentMode('cash');
-        }
-        if (!descriptionInput.trim()) {
-          setDescriptionInput(`${firstCard.name} statement payment`);
-        }
-      }
-      return;
-    }
-    setCategoryId(
-      categories.find((category) => !category.archived && category.type === nextType)?.id ?? '',
-    );
-  }
-
-  function addDeductionRow() {
-    setDeductionDrafts((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        label: '',
-        kind: 'tax',
-        payer: 'employee',
-        amount: '',
-      },
-    ]);
-  }
-
-  function updateDeductionRow(id: string, patch: Partial<IncomeDeductionInput>) {
-    setDeductionDrafts((current) =>
-      current.map((row) => {
-        if (row.id !== id) return row;
-        const next = { ...row, ...patch };
-        if (patch.label !== undefined) {
-          const matched = suggestions.deductions.find(
-            (item) => item.label.toLowerCase() === patch.label?.trim().toLowerCase(),
-          );
-          if (matched) {
-            next.kind = matched.kind;
-            next.payer = matched.payer;
-          }
-        }
-        return next;
-      }),
-    );
-  }
-
-  function removeDeductionRow(id: string) {
-    setDeductionDrafts((current) => current.filter((row) => row.id !== id));
-  }
-
-  function addSplitRow() {
-    setSplitDrafts((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        categoryId: categories.find((c) => !c.archived && c.type === 'expense')?.id ?? categoryId,
-        amount: '',
-        note: '',
-      },
-    ]);
-  }
-
-  function applyPaycheckTemplate(templateId: string) {
-    const tpl = paycheckTemplates.find((t) => t.id === templateId);
-    if (!tpl) return;
-    setSourceAccountId(tpl.accountId);
-    setCategoryId(tpl.categoryId);
-    setAmountInput(moneyInputValue(tpl.netAmountMinorUnits, tpl.currency));
-    setDescriptionInput(tpl.description);
-    if (tpl.grossAmountMinorUnits !== null || tpl.incomeDeductions.length > 0) {
-      setShowIncomeBreakdown(true);
-      setGrossAmount(
-        tpl.grossAmountMinorUnits !== null
-          ? moneyInputValue(tpl.grossAmountMinorUnits, tpl.currency)
-          : '',
-      );
-      setDeductionDrafts(
-        tpl.incomeDeductions.map((d) => ({
-          id: crypto.randomUUID(),
-          label: d.label,
-          kind: d.kind,
-          payer: d.payer,
-          amount: moneyInputValue(d.amountMinorUnits, tpl.currency),
-        })),
-      );
-    }
-    toast.success(`Applied paycheck template "${tpl.name}".`);
-  }
-
-  async function saveCurrentAsPaycheckTemplate() {
-    const name = window.prompt('Name this paycheck template (e.g. "Biweekly Salary"):')?.trim();
-    if (!name) return;
-    setError('');
-    try {
-      const validDeductions = deductionDrafts
-        .filter((row) => row.label.trim() && row.amount.trim())
-        .map(({ label, kind, payer, amount }) => ({
-          label: label.trim(),
-          kind,
-          payer,
-          amount: amount.trim(),
-        }));
-      const response = await fetch('/api/paycheck-templates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name,
-          accountId: sourceAccountId,
-          categoryId,
-          amount: amountInput.trim(),
-          ...(grossAmount.trim() ? { grossAmount: grossAmount.trim() } : {}),
-          ...(validDeductions.length > 0 ? { incomeDeductions: validDeductions } : {}),
-          description: descriptionInput.trim() || name,
-        }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? 'Could not save paycheck template.');
-      setPaycheckTemplates((current) => [...current, body.template as PaycheckTemplateRecord]);
-      toast.success(`Saved paycheck template "${name}".`);
-    } catch (tplError) {
-      const message =
-        tplError instanceof Error ? tplError.message : 'Could not save paycheck template.';
-      setError(message);
-      toast.error(message);
-    }
-  }
 
   async function handleCsvFileChange(file: File | undefined) {
     if (!file) return;
@@ -628,8 +452,10 @@ export function TransactionManagement() {
             accountId: activeFilters.accountId,
             merchantId: activeFilters.merchantId,
             flag: activeFilters.flag,
+            paymentMethod: activeFilters.paymentMethod,
             from: activeFilters.from,
             to: activeFilters.to,
+            includeVoided: String(showVoided),
           },
         }),
       });
@@ -720,163 +546,22 @@ export function TransactionManagement() {
     }
   }
 
-  async function saveTransaction(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError('');
-    setSuccess('');
-    const formElement = event.currentTarget;
-    const raw = Object.fromEntries(new FormData(formElement).entries());
-    const payload: Record<string, unknown> = { ...raw };
-    payload.transactionDate = transactionDate;
-    if (transactionTime.trim()) payload.transactionTime = transactionTime.trim();
-    payload.notes = notes;
-    if (flagInput) payload.flag = flagInput;
-    if (tagsInput.trim()) payload.tags = tagsInput.trim();
-
-    if (refundTarget) {
-      if (refundMode === 'new-gift-card') {
-        delete payload.accountId;
-        payload.newGiftCard = {
-          name: giftCardName.trim(),
-          institution: giftCardInstitution.trim(),
-        };
-      }
-      delete payload.giftCardName;
-      delete payload.giftCardInstitution;
-    } else {
-      if (type === 'card-payment') {
-        delete payload.categoryId;
-        if (cardPaymentMode === 'account') {
-          payload.type = 'transfer';
-          payload.accountId = sourceAccountId;
-          payload.destinationAccountId = destinationAccountId;
-        } else {
-          payload.type = 'card-payment';
-          payload.accountId = destinationAccountId;
-          delete payload.destinationAccountId;
-        }
-      } else {
-        payload.type = type;
-      }
-      if (type === 'transfer') delete payload.categoryId;
-      if (type === 'expense') {
-        const trimmedMerchant = merchantName.trim();
-        if (trimmedMerchant) {
-          const matchedMerchant = suggestions.merchants.find(
-            (m) => m.name.toLowerCase() === trimmedMerchant.toLowerCase(),
-          );
-          if (matchedMerchant) {
-            payload.merchantId = matchedMerchant.id;
-          } else {
-            payload.merchantName = trimmedMerchant;
-          }
-        }
-        if (showSplitMode) {
-          const validSplits = splitDrafts
-            .filter((s) => s.categoryId && s.amount.trim())
-            .map(({ categoryId: splitCatId, amount: splitAmt, note }) => ({
-              categoryId: splitCatId,
-              amount: splitAmt.trim(),
-              ...(note?.trim() ? { note: note.trim() } : {}),
-            }));
-          if (validSplits.length > 0) {
-            payload.splits = validSplits;
-          }
-        }
-      }
-      if (type === 'income' && showIncomeBreakdown) {
-        if (grossAmount.trim()) payload.grossAmount = grossAmount.trim();
-        const validDeductions = deductionDrafts
-          .filter((row) => row.label.trim() && row.amount.trim())
-          .map(({ label, kind, payer, amount }) => ({
-            label: label.trim(),
-            kind,
-            payer,
-            amount: amount.trim(),
-          }));
-        if (validDeductions.length > 0) {
-          payload.incomeDeductions = validDeductions;
-        }
-      }
+  async function handleTransactionSaved(message: string) {
+    setSuccess(message);
+    setShowForm(false);
+    setRefundTarget(null);
+    setPage(1);
+    const [accountResponse, suggestionsResponse] = await Promise.all([
+      fetch('/api/accounts', { cache: 'no-store' }),
+      fetch('/api/suggestions', { cache: 'no-store' }),
+      loadTransactions(1),
+    ]);
+    const accountBody = await accountResponse.json();
+    if (accountResponse.ok) setAccounts(accountBody.accounts as AccountRecord[]);
+    if (suggestionsResponse.ok) {
+      setSuggestions((await suggestionsResponse.json()) as SuggestionsPayload);
     }
-    const requestKey = idempotencyKey.current ?? crypto.randomUUID();
-    idempotencyKey.current = requestKey;
-    setIsSaving(true);
-    try {
-      const response = await fetch(
-        refundTarget ? `/api/transactions/${refundTarget.id}/refunds` : '/api/transactions',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestKey },
-          body: JSON.stringify(payload),
-        },
-      );
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? 'Could not save transaction.');
-      idempotencyKey.current = null;
-      const createdId = (body.transaction as TransactionRecord | undefined)?.id;
-      let uploadedReceipts = 0;
-      if (createdId && pendingReceipts.length > 0 && receiptStorageConfigured) {
-        for (const file of pendingReceipts) {
-          const formData = new FormData();
-          formData.append('file', file);
-          const uploadRes = await fetch(`/api/transactions/${createdId}/receipts`, {
-            method: 'POST',
-            body: formData,
-          });
-          if (uploadRes.ok) {
-            uploadedReceipts += 1;
-          } else {
-            const uploadBody = await uploadRes.json().catch(() => ({}));
-            toast.error(uploadBody.error ?? `Could not upload receipt ${file.name}.`);
-          }
-        }
-      }
-      const message = refundTarget
-        ? `Refund recorded for ${refundTarget.description}.`
-        : uploadedReceipts > 0
-          ? `Transaction added with ${uploadedReceipts} ${uploadedReceipts === 1 ? 'receipt' : 'receipts'}.`
-          : 'Transaction added to your ledger.';
-      setSuccess(message);
-      toast.success(message);
-      setShowForm(false);
-      setRefundTarget(null);
-      setRefundMode('existing');
-      setGiftCardName('');
-      setGiftCardInstitution('');
-      setMerchantName('');
-      setShowSplitMode(false);
-      setSplitDrafts([]);
-      setAmountInput('');
-      setDescriptionInput('');
-      setShowIncomeBreakdown(false);
-      setGrossAmount('');
-      setDeductionDrafts([]);
-      setNotes('');
-      setFlagInput('');
-      setTagsInput('');
-      setPendingReceipts([]);
-      formElement.reset();
-      setPage(1);
-      const [accountResponse, suggestionsResponse] = await Promise.all([
-        fetch('/api/accounts', { cache: 'no-store' }),
-        fetch('/api/suggestions', { cache: 'no-store' }),
-        loadTransactions(1),
-      ]);
-      const accountBody = await accountResponse.json();
-      if (accountResponse.ok) setAccounts(accountBody.accounts as AccountRecord[]);
-      if (suggestionsResponse.ok) {
-        setSuggestions((await suggestionsResponse.json()) as SuggestionsPayload);
-      }
-      router.refresh();
-    } catch (saveError) {
-      const message =
-        saveError instanceof Error ? saveError.message : 'Could not save transaction.';
-      setError(message);
-      toast.error(message);
-    } finally {
-      setIsSaving(false);
-    }
+    router.refresh();
   }
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
@@ -893,35 +578,15 @@ export function TransactionManagement() {
   }
 
   function startRefund(transaction: TransactionRecord) {
-    const refundAccount =
-      activeAccounts.find(
-        (account) =>
-          account.id === transaction.accountId && account.currency === transaction.currency,
-      ) ?? activeAccounts.find((account) => account.currency === transaction.currency);
     setRefundTarget(transaction);
-    setRefundMode('existing');
-    setGiftCardName(transaction.merchantName ? `${transaction.merchantName} Gift Card` : '');
-    setGiftCardInstitution(transaction.merchantName ?? '');
-    setType('expense');
-    setSourceAccountId(refundAccount?.id ?? '');
-    setAmountInput(
-      moneyInputValue(
-        transaction.amountMinorUnits - transaction.refundedMinorUnits,
-        transaction.currency,
-      ),
-    );
-    setDescriptionInput(`Refund: ${transaction.description}`);
-    setTransactionDate(localDateString(new Date()));
-    setTransactionTime(localTimeString(new Date()));
-    setNotes('');
-    setPendingReceipts([]);
+    setShowCsvImport(false);
     setShowForm(true);
     setError('');
     setSuccess('');
-    idempotencyKey.current = null;
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / 25));
+  const remainingCount = Math.max(0, total - transactions.length);
+  const preferredDefaultAccountId = activeFilters.accountId || initialPrefill.accountId || '';
 
   return (
     <div className="management-page transaction-page">
@@ -958,18 +623,13 @@ export function TransactionManagement() {
               type="button"
               onClick={() => {
                 if (showForm) {
-                  idempotencyKey.current = null;
+                  setShowForm(false);
                   setRefundTarget(null);
-                  setNotes('');
-                  setPendingReceipts([]);
                 } else {
                   setShowCsvImport(false);
-                  setAmountInput('');
-                  setDescriptionInput('');
-                  setTransactionDate(defaultDateForFilters(activeFilters));
-                  setTransactionTime(localTimeString(new Date()));
+                  setRefundTarget(null);
+                  setShowForm(true);
                 }
-                setShowForm((open) => !open);
                 setError('');
               }}
             >
@@ -1116,760 +776,25 @@ export function TransactionManagement() {
 
       {canManage && showForm && (
         <section className="panel entry-panel transaction-entry-panel">
-          <div className="panel-heading">
-            <div>
-              <h2>{isRefunding ? `Refund ${refundTarget.description}` : 'Record a transaction'}</h2>
-              <p>
-                {isRefunding
-                  ? `Up to ${formatMoney(refundTarget.amountMinorUnits - refundTarget.refundedMinorUnits, refundTarget.currency)} remains refundable. This refund will stay linked to its original expense.`
-                  : 'Balances update from each entry. Transfers move money without counting as income or spending.'}
-              </p>
-            </div>
-          </div>
-          {activeAccounts.length === 0 ? (
-            <div className="transaction-no-accounts">
-              <p>Add an account before recording activity.</p>
-              <Link className="text-link" href="/accounts">
-                Set up an account <span aria-hidden="true">&gt;</span>
-              </Link>
-            </div>
-          ) : (
-            <form
-              key={refundTarget?.id ?? 'new-transaction'}
-              className="finance-form transaction-form"
-              onSubmit={saveTransaction}
-            >
-              {!isRefunding && (
-                <label className="form-field">
-                  <span>
-                    Entry type <b>*</b>
-                  </span>
-                  <select
-                    name="type"
-                    value={type}
-                    onChange={(event) => changeType(event.target.value as ManualTransactionType)}
-                  >
-                    <option value="expense">Expense</option>
-                    <option value="income">Income</option>
-                    <option value="transfer">Transfer between accounts</option>
-                    <option value="card-payment">Credit card statement payment</option>
-                  </select>
-                </label>
-              )}
-              {!isRefunding && type === 'card-payment' && (
-                <div className="form-field form-field-full">
-                  <span>Payment source</span>
-                  <div className="segmented-tabs" role="tablist" aria-label="Card payment source">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={cardPaymentMode === 'account'}
-                      className={`segmented-tab ${cardPaymentMode === 'account' ? 'is-active' : ''}`}
-                      onClick={() => setCardPaymentMode('account')}
-                    >
-                      From existing account (linked in both)
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={cardPaymentMode === 'cash'}
-                      className={`segmented-tab ${cardPaymentMode === 'cash' ? 'is-active' : ''}`}
-                      onClick={() => setCardPaymentMode('cash')}
-                    >
-                      Cash payment (card only)
-                    </button>
-                  </div>
-                  <small className="field-hint">
-                    {cardPaymentMode === 'account'
-                      ? 'Records a linked transfer that deducts from your bank account and reduces your credit card balance in both timelines.'
-                      : 'Credits only the credit card account without deducting from any tracked bank account.'}
-                  </small>
-                </div>
-              )}
-              {isRefunding && (
-                <div className="form-field form-field-full">
-                  <span>Refund destination</span>
-                  <div className="segmented-tabs" role="tablist" aria-label="Refund destination">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={refundMode === 'existing'}
-                      className={`segmented-tab ${refundMode === 'existing' ? 'is-active' : ''}`}
-                      onClick={() => setRefundMode('existing')}
-                    >
-                      Existing account / card
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={refundMode === 'new-gift-card'}
-                      className={`segmented-tab ${refundMode === 'new-gift-card' ? 'is-active' : ''}`}
-                      onClick={() => setRefundMode('new-gift-card')}
-                    >
-                      New gift card
-                    </button>
-                  </div>
-                </div>
-              )}
-              {!isRefunding && type === 'card-payment' ? (
-                <>
-                  <label className="form-field">
-                    <span>
-                      Credit card to pay <b>*</b>
-                    </span>
-                    <select
-                      name="destinationAccountId"
-                      required
-                      value={destinationAccountId}
-                      onChange={(event) => {
-                        const nextCardId = event.target.value;
-                        setDestinationAccountId(nextCardId);
-                        const card = creditCardAccounts.find((c) => c.id === nextCardId);
-                        if (card) {
-                          const currentSourceValid = activeAccounts.some(
-                            (a) =>
-                              a.id === sourceAccountId &&
-                              a.type !== 'credit-card' &&
-                              a.currency === card.currency,
-                          );
-                          if (!currentSourceValid) {
-                            const matching = activeAccounts.find(
-                              (a) => a.type !== 'credit-card' && a.currency === card.currency,
-                            );
-                            if (matching) setSourceAccountId(matching.id);
-                          }
-                          if (
-                            !descriptionInput.trim() ||
-                            descriptionInput.endsWith('statement payment')
-                          ) {
-                            setDescriptionInput(`${card.name} statement payment`);
-                          }
-                        }
-                      }}
-                    >
-                      <option value="" disabled>
-                        Select a credit card
-                      </option>
-                      {creditCardAccounts.map((card) => (
-                        <option value={card.id} key={card.id}>
-                          {card.name} · {card.currency}
-                          {card.currentBalanceMinorUnits < 0
-                            ? ` (Owed ${formatMoney(Math.abs(card.currentBalanceMinorUnits), card.currency)})`
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                    {selectedCreditCard && selectedCreditCard.currentBalanceMinorUnits < 0 && (
-                      <button
-                        type="button"
-                        className="text-link"
-                        onClick={() =>
-                          setAmountInput(
-                            moneyInputValue(
-                              Math.abs(selectedCreditCard.currentBalanceMinorUnits),
-                              selectedCreditCard.currency,
-                            ),
-                          )
-                        }
-                      >
-                        Fill full balance owed (
-                        {formatMoney(
-                          Math.abs(selectedCreditCard.currentBalanceMinorUnits),
-                          selectedCreditCard.currency,
-                        )}
-                        )
-                      </button>
-                    )}
-                    {creditCardAccounts.length === 0 && (
-                      <small>
-                        Add an active credit card account first to record card payments.
-                      </small>
-                    )}
-                  </label>
-                  {cardPaymentMode === 'account' && (
-                    <label className="form-field">
-                      <span>
-                        Pay from account <b>*</b>
-                      </span>
-                      <select
-                        name="accountId"
-                        required
-                        value={sourceAccountId}
-                        onChange={(event) => setSourceAccountId(event.target.value)}
-                      >
-                        <option value="" disabled>
-                          Select paying account
-                        </option>
-                        {cardPaymentSourceAccounts.map((account) => (
-                          <option value={account.id} key={account.id}>
-                            {account.name} · {account.currency}
-                          </option>
-                        ))}
-                      </select>
-                      {cardPaymentSourceAccounts.length === 0 && (
-                        <small>
-                          No active non-card accounts in{' '}
-                          {selectedCreditCard?.currency ?? 'this currency'}. Switch to Cash payment
-                          above.
-                        </small>
-                      )}
-                    </label>
-                  )}
-                </>
-              ) : isRefunding && refundMode === 'new-gift-card' ? (
-                <>
-                  <label className="form-field">
-                    <span>
-                      New gift card name <b>*</b>
-                    </span>
-                    <input
-                      name="giftCardName"
-                      required
-                      maxLength={80}
-                      value={giftCardName}
-                      onChange={(event) => setGiftCardName(event.target.value)}
-                      placeholder="e.g. Walmart Gift Card"
-                      autoComplete="off"
-                    />
-                  </label>
-                  <label className="form-field">
-                    <span>Company / issuer</span>
-                    <AutosuggestInput
-                      name="giftCardInstitution"
-                      maxLength={80}
-                      value={giftCardInstitution}
-                      onChange={(event) => setGiftCardInstitution(event.target.value)}
-                      placeholder="e.g. Walmart, Target, Amazon"
-                      suggestions={suggestions.institutions}
-                    />
-                  </label>
-                </>
-              ) : (
-                <label className="form-field">
-                  <span>
-                    {isRefunding
-                      ? 'Refund to account'
-                      : type === 'transfer'
-                        ? 'From account'
-                        : 'Account'}{' '}
-                    <b>*</b>
-                  </span>
-                  <select
-                    name="accountId"
-                    required
-                    value={sourceAccountId}
-                    onChange={(event) => {
-                      const nextId = event.target.value;
-                      setSourceAccountId(nextId);
-                      const account = activeAccounts.find((item) => item.id === nextId);
-                      setDestinationAccountId(
-                        activeAccounts.find(
-                          (item) => item.id !== nextId && item.currency === account?.currency,
-                        )?.id ?? '',
-                      );
-                    }}
-                  >
-                    <option value="" disabled>
-                      Select an account
-                    </option>
-                    {(isRefunding
-                      ? activeAccounts.filter((a) => a.currency === refundTarget.currency)
-                      : activeAccounts
-                    ).map((account) => (
-                      <option value={account.id} key={account.id}>
-                        {account.name} · {account.currency}
-                        {account.type === 'gift-card' ? ' (Gift card)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {isRefunding ? (
-                <label className="form-field">
-                  <span>Original expense category</span>
-                  <input readOnly value={refundTarget.categoryName ?? 'Expense'} />
-                  <small>Refunds reduce spending in the original category.</small>
-                </label>
-              ) : type === 'transfer' ? (
-                <label className="form-field">
-                  <span>
-                    To account <b>*</b>
-                  </span>
-                  <select
-                    name="destinationAccountId"
-                    required
-                    value={destinationAccountId}
-                    onChange={(event) => setDestinationAccountId(event.target.value)}
-                  >
-                    <option value="" disabled>
-                      Select destination
-                    </option>
-                    {destinationAccounts.map((account) => (
-                      <option value={account.id} key={account.id}>
-                        {account.name} · {account.currency}
-                      </option>
-                    ))}
-                  </select>
-                  {destinationAccounts.length === 0 && (
-                    <small>
-                      Add another active account in {sourceAccount?.currency ?? 'the same currency'}{' '}
-                      to transfer money.
-                    </small>
-                  )}
-                </label>
-              ) : type === 'card-payment' ? null : (
-                <label className="form-field">
-                  <span>
-                    Category <b>*</b>
-                  </span>
-                  <select
-                    name="categoryId"
-                    required
-                    value={categoryId}
-                    onChange={(event) => setCategoryId(event.target.value)}
-                  >
-                    <option value="" disabled>
-                      Select a category
-                    </option>
-                    {visibleCategories.map((category) => (
-                      <option value={category.id} key={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                  {visibleCategories.length === 0 && (
-                    <small>
-                      <Link href="/categories">Create a {type} category</Link> first.
-                    </small>
-                  )}
-                </label>
-              )}
-              <label className="form-field">
-                <span>
-                  Amount <b>*</b>
-                </span>
-                <div className="amount-input">
-                  <span>{sourceAccount?.currency ?? 'USD'}</span>
-                  <input
-                    name="amount"
-                    type="text"
-                    inputMode="decimal"
-                    pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
-                    required
-                    placeholder="0.00"
-                    value={amountInput}
-                    onChange={(event) => setAmountInput(event.target.value)}
-                  />
-                </div>
-              </label>
-              <div className="form-field">
-                <span>
-                  Date <b>*</b>
-                </span>
-                <DateTimePicker
-                  mode="date"
-                  name="transactionDate"
-                  required
-                  maxDate={localDateString(new Date())}
-                  value={transactionDate}
-                  onChange={setTransactionDate}
-                  ariaLabel="Transaction date"
-                />
-              </div>
-              <label className="form-field">
-                <span>Time (optional)</span>
-                <input
-                  type="time"
-                  name="transactionTime"
-                  value={transactionTime}
-                  onChange={(event) => setTransactionTime(event.target.value)}
-                />
-              </label>
-              {!isRefunding && type === 'expense' && (
-                <label className="form-field">
-                  <span>Merchant / store</span>
-                  <AutosuggestInput
-                    value={merchantName}
-                    onChange={(event) => setMerchantName(event.target.value)}
-                    maxLength={80}
-                    placeholder="e.g. Walmart, Target, Amazon, Other"
-                    suggestions={suggestions.merchants.map((m) => m.name)}
-                  />
-                  <small>
-                    Pick an existing merchant or type a new one. Manage stores in{' '}
-                    <Link href="/merchants">Merchants</Link>.
-                  </small>
-                </label>
-              )}
-              <label className="form-field">
-                <span>
-                  {isRefunding
-                    ? 'Refund source'
-                    : type === 'income'
-                      ? 'From'
-                      : type === 'transfer'
-                        ? 'Transfer label'
-                        : 'Description'}{' '}
-                  <b>*</b>
-                </span>
-                <AutosuggestInput
-                  name="description"
-                  required
-                  maxLength={120}
-                  placeholder={
-                    isRefunding
-                      ? `e.g. Refund from ${refundTarget.description}`
-                      : type === 'income'
-                        ? 'e.g. Monthly paycheck'
-                        : 'e.g. Weekly groceries'
-                  }
-                  value={descriptionInput}
-                  onChange={(event) => setDescriptionInput(event.target.value)}
-                  suggestions={suggestions.descriptions}
-                />
-              </label>
-              {!isRefunding && type === 'expense' && (
-                <div className="form-field form-field-full">
-                  <div className="income-breakdown-header">
-                    <span>Split across categories (optional)</span>
-                    <button
-                      type="button"
-                      className="filter-button"
-                      onClick={() => {
-                        setShowSplitMode((open) => {
-                          if (!open && splitDrafts.length < 2) {
-                            const defaultCat =
-                              categories.find((c) => !c.archived && c.type === 'expense')?.id ??
-                              categoryId;
-                            setSplitDrafts([
-                              {
-                                id: crypto.randomUUID(),
-                                categoryId: defaultCat,
-                                amount: '',
-                                note: '',
-                              },
-                              {
-                                id: crypto.randomUUID(),
-                                categoryId: defaultCat,
-                                amount: '',
-                                note: '',
-                              },
-                            ]);
-                          }
-                          return !open;
-                        });
-                      }}
-                    >
-                      {showSplitMode ? 'Single category' : 'Split transaction'}
-                    </button>
-                  </div>
-                  {showSplitMode && (
-                    <div className="income-breakdown-box">
-                      <div className="deduction-rows">
-                        {splitDrafts.map((row) => (
-                          <div className="split-row" key={row.id}>
-                            <select
-                              value={row.categoryId}
-                              onChange={(event) =>
-                                setSplitDrafts((current) =>
-                                  current.map((s) =>
-                                    s.id === row.id ? { ...s, categoryId: event.target.value } : s,
-                                  ),
-                                )
-                              }
-                              aria-label="Split category"
-                            >
-                              {categories
-                                .filter((c) => !c.archived && c.type === 'expense')
-                                .map((c) => (
-                                  <option key={c.id} value={c.id}>
-                                    {c.name}
-                                  </option>
-                                ))}
-                            </select>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
-                              value={row.amount}
-                              onChange={(event) =>
-                                setSplitDrafts((current) =>
-                                  current.map((s) =>
-                                    s.id === row.id ? { ...s, amount: event.target.value } : s,
-                                  ),
-                                )
-                              }
-                              placeholder="0.00"
-                              aria-label="Split amount"
-                            />
-                            <input
-                              type="text"
-                              maxLength={120}
-                              value={row.note ?? ''}
-                              onChange={(event) =>
-                                setSplitDrafts((current) =>
-                                  current.map((s) =>
-                                    s.id === row.id ? { ...s, note: event.target.value } : s,
-                                  ),
-                                )
-                              }
-                              placeholder="Note (optional)"
-                              aria-label="Split note"
-                            />
-                            <button
-                              type="button"
-                              className="filter-button deduction-remove-btn"
-                              aria-label="Remove split"
-                              onClick={() =>
-                                setSplitDrafts((current) => current.filter((s) => s.id !== row.id))
-                              }
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      <button type="button" className="filter-button" onClick={addSplitRow}>
-                        <DashboardIcon name="plus" size={14} /> Add split line
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {!isRefunding && type === 'income' && (
-                <div className="form-field form-field-full">
-                  <div className="template-bar">
-                    <select
-                      aria-label="Apply paycheck template"
-                      defaultValue=""
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          applyPaycheckTemplate(e.target.value);
-                          e.target.value = '';
-                        }
-                      }}
-                    >
-                      <option value="">
-                        {paycheckTemplates.length > 0
-                          ? 'Apply a saved paycheck template…'
-                          : 'No paycheck templates saved yet'}
-                      </option>
-                      {paycheckTemplates.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {tpl.name} ({formatMoney(tpl.netAmountMinorUnits, tpl.currency)})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="filter-button"
-                      onClick={() => void saveCurrentAsPaycheckTemplate()}
-                    >
-                      Save as template
-                    </button>
-                  </div>
-                </div>
-              )}
-              {!isRefunding && type === 'income' && (
-                <div className="form-field form-field-full">
-                  <div className="income-breakdown-header">
-                    <span>Taxes &amp; benefit contributions (optional)</span>
-                    <button
-                      type="button"
-                      className="filter-button"
-                      onClick={() => {
-                        setShowIncomeBreakdown((open) => {
-                          if (!open && deductionDrafts.length === 0) {
-                            addDeductionRow();
-                          }
-                          return !open;
-                        });
-                      }}
-                    >
-                      {showIncomeBreakdown ? 'Hide breakdown' : 'Add taxes & benefits'}
-                    </button>
-                  </div>
-                  {showIncomeBreakdown && (
-                    <div className="income-breakdown-box">
-                      <label className="form-field">
-                        <span>Gross pay (optional — auto-calculated if blank)</span>
-                        <div className="amount-input">
-                          <span>{sourceAccount?.currency ?? 'USD'}</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
-                            value={grossAmount}
-                            onChange={(event) => setGrossAmount(event.target.value)}
-                            placeholder="Leave blank to compute from net + your deductions"
-                          />
-                        </div>
-                      </label>
-                      <div className="deduction-rows">
-                        {deductionDrafts.map((row) => (
-                          <div className="deduction-row" key={row.id}>
-                            <AutosuggestInput
-                              value={row.label}
-                              onChange={(event) =>
-                                updateDeductionRow(row.id, { label: event.target.value })
-                              }
-                              maxLength={80}
-                              placeholder="e.g. Federal income tax, 401(k), Health"
-                              aria-label="Tax or benefit label"
-                              suggestions={suggestions.deductions.map((d) => d.label)}
-                            />
-                            <select
-                              value={row.kind}
-                              onChange={(event) =>
-                                updateDeductionRow(row.id, {
-                                  kind: event.target.value as IncomeDeductionKind,
-                                })
-                              }
-                              aria-label="Deduction type"
-                            >
-                              <option value="tax">Tax</option>
-                              <option value="benefit">Benefit</option>
-                              <option value="other">Other</option>
-                            </select>
-                            <select
-                              value={row.payer}
-                              onChange={(event) =>
-                                updateDeductionRow(row.id, {
-                                  payer: event.target.value as IncomeDeductionPayer,
-                                })
-                              }
-                              aria-label="Paid by"
-                            >
-                              <option value="employee">My share</option>
-                              <option value="employer">Employer</option>
-                            </select>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
-                              value={row.amount}
-                              onChange={(event) =>
-                                updateDeductionRow(row.id, { amount: event.target.value })
-                              }
-                              placeholder="0.00"
-                              aria-label="Deduction amount"
-                            />
-                            <button
-                              type="button"
-                              className="filter-button deduction-remove-btn"
-                              aria-label="Remove item"
-                              onClick={() => removeDeductionRow(row.id)}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      <button type="button" className="filter-button" onClick={addDeductionRow}>
-                        <DashboardIcon name="plus" size={14} /> Add tax or benefit line
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-              <label className="form-field">
-                <span>Mark / flag (optional)</span>
-                <select
-                  value={flagInput}
-                  onChange={(event) => setFlagInput(event.target.value as TransactionFlag | '')}
-                >
-                  <option value="">None</option>
-                  {transactionFlags.map((flag) => (
-                    <option value={flag} key={flag}>
-                      {flagLabels[flag]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="form-field">
-                <span>Tags (comma-separated, optional)</span>
-                <AutosuggestInput
-                  value={tagsInput}
-                  onChange={(event) => setTagsInput(event.target.value)}
-                  maxLength={160}
-                  placeholder="e.g. warranty, work-trip, vacation"
-                  suggestions={suggestions.tags}
-                />
-              </label>
-              <div className="form-field form-field-full">
-                <span>Notes (Markdown supported)</span>
-                <MarkdownNotesEditor
-                  id="transaction-notes"
-                  name="notes"
-                  value={notes}
-                  onChange={setNotes}
-                  rows={5}
-                />
-              </div>
-              <div className="form-field form-field-full">
-                <span>Receipts (optional)</span>
-                {receiptStorageConfigured ? (
-                  <div className="receipt-picker">
-                    <label className="filter-button receipt-picker-button">
-                      <DashboardIcon name="paperclip" size={14} />
-                      <span>Attach receipt files</span>
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                        onChange={(event) => {
-                          const files = Array.from(event.target.files ?? []);
-                          if (files.length) {
-                            setPendingReceipts((current) => [...current, ...files].slice(0, 10));
-                          }
-                          event.target.value = '';
-                        }}
-                      />
-                    </label>
-                    <small>JPEG, PNG, WebP, or PDF up to 5 MB each.</small>
-                    {pendingReceipts.length > 0 && (
-                      <div className="receipt-picker-chips">
-                        {pendingReceipts.map((file, index) => (
-                          <span className="receipt-chip" key={`${file.name}-${index}`}>
-                            <DashboardIcon name="file" size={12} />
-                            <span>{file.name}</span>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${file.name}`}
-                              onClick={() =>
-                                setPendingReceipts((current) =>
-                                  current.filter((_, idx) => idx !== index),
-                                )
-                              }
-                            >
-                              <DashboardIcon name="close" size={12} />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <small>
-                    Receipt uploads require S3-compatible storage (configure{' '}
-                    <code>S3_ENDPOINT</code>, <code>S3_BUCKET</code>, <code>S3_ACCESS_KEY_ID</code>,
-                    and <code>S3_SECRET_ACCESS_KEY</code>).
-                  </small>
-                )}
-              </div>
-              <div className="form-actions">
-                <span>
-                  {isRefunding
-                    ? 'Refunds are capped at the remaining amount and credited to the selected account.'
-                    : 'Amounts are stored in exact minor units. Transfers must use the same currency.'}
-                </span>
-                <button className="primary-button" type="submit" disabled={isSaving}>
-                  {isSaving ? 'Saving...' : isRefunding ? 'Record refund' : 'Save transaction'}{' '}
-                  {!isSaving && <DashboardIcon name="arrow-up" size={15} />}
-                </button>
-              </div>
-            </form>
-          )}
+          <TransactionEntryForm
+            key={refundTarget?.id ?? 'new-tx-inline'}
+            accounts={accounts}
+            categories={categories}
+            suggestions={suggestions}
+            paycheckTemplates={paycheckTemplates}
+            receiptStorageConfigured={receiptStorageConfigured}
+            defaultAccountId={preferredDefaultAccountId}
+            defaultDate={defaultDateForFilters(activeFilters)}
+            refundTarget={refundTarget}
+            draftKey="transaction"
+            onTemplatesChange={setPaycheckTemplates}
+            onSaved={handleTransactionSaved}
+            onCancel={() => {
+              setShowForm(false);
+              setRefundTarget(null);
+              setError('');
+            }}
+          />
         </section>
       )}
 
@@ -1881,6 +806,26 @@ export function TransactionManagement() {
             </h2>
             <p>Newest entries first. Use filters to find a specific item.</p>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showVoided}
+            className={`timeline-archived-toggle ${showVoided ? 'is-on' : ''}`}
+            onClick={() => {
+              setPage(1);
+              setShowVoided((current) => !current);
+            }}
+          >
+            <span className="timeline-archived-switch" aria-hidden="true">
+              <span className="timeline-archived-thumb" />
+            </span>
+            <span>{showVoided ? 'Showing voided' : 'Show voided'}</span>
+            {voidedCount > 0 && (
+              <span className="timeline-archived-bubble" aria-label={`${voidedCount} voided`}>
+                {voidedCount}
+              </span>
+            )}
+          </button>
         </div>
         <form className="transaction-filters panel" onSubmit={applyFilters}>
           <div className="transaction-filter-toolbar">
@@ -1977,6 +922,25 @@ export function TransactionManagement() {
               </span>
             </label>
             <label className="transaction-filter-group">
+              <span className="transaction-filter-label">Payment method</span>
+              <span className="transaction-filter-field">
+                <select
+                  aria-label="Filter by payment method"
+                  value={draftFilters.paymentMethod}
+                  onChange={(event) =>
+                    setDraftFilters({ ...draftFilters, paymentMethod: event.target.value })
+                  }
+                >
+                  <option value="">All methods</option>
+                  {paymentMethods.map((method) => (
+                    <option value={method} key={method}>
+                      {paymentMethodLabels[method]}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </label>
+            <label className="transaction-filter-group">
               <span className="transaction-filter-label">From date</span>
               <span className="transaction-filter-field date-filter-field">
                 <input
@@ -2022,14 +986,31 @@ export function TransactionManagement() {
               <DashboardIcon name="activity" size={22} />
             </span>
             <strong>
-              {total === 0 ? 'Your ledger starts here' : 'No transactions match those filters'}
+              {total === 0 && voidedCount > 0 && !showVoided
+                ? 'Only voided transactions in this view'
+                : total === 0
+                  ? 'Your ledger starts here'
+                  : 'No transactions match those filters'}
             </strong>
             <p>
-              {total === 0
-                ? 'Add your first income, expense, or transfer to see account balances update.'
-                : 'Try changing the search, account, type, or date range.'}
+              {total === 0 && voidedCount > 0 && !showVoided
+                ? `${voidedCount} voided ${voidedCount === 1 ? 'entry is' : 'entries are'} currently hidden.`
+                : total === 0
+                  ? 'Add your first income, expense, or transfer to see account balances update.'
+                  : 'Try changing the search, account, type, or date range.'}
             </p>
-            {total === 0 && activeAccounts.length === 0 ? (
+            {total === 0 && voidedCount > 0 && !showVoided ? (
+              <button
+                className="text-link"
+                type="button"
+                onClick={() => {
+                  setPage(1);
+                  setShowVoided(true);
+                }}
+              >
+                Show voided transactions
+              </button>
+            ) : total === 0 && activeAccounts.length === 0 ? (
               <Link className="text-link" href="/accounts">
                 Add an account
               </Link>
@@ -2063,6 +1044,11 @@ export function TransactionManagement() {
                     <strong>{transaction.description}</strong>
                   </Link>
                   {transaction.voidedAt && <span className="status-pill danger">Voided</span>}
+                  {transaction.paymentMethod && (
+                    <span className="status-pill muted">
+                      {paymentMethodLabels[transaction.paymentMethod]}
+                    </span>
+                  )}
                   {transaction.flag && (
                     <span className={`status-pill ${flagTone(transaction.flag)}`}>
                       {flagLabels[transaction.flag]}
@@ -2197,8 +1183,8 @@ export function TransactionManagement() {
                     transaction.type === 'card-payment'
                       ? '+'
                       : transaction.type === 'expense' || transaction.type === 'loan-payment'
-                        ? '-'
-                        : ''}
+                        ? '−'
+                        : '⇄ '}
                     {formatMoney(transaction.amountMinorUnits, transaction.currency)}
                   </strong>
                   <Link className="ledger-detail-link" href={`/transactions/${transaction.id}`}>
@@ -2212,29 +1198,21 @@ export function TransactionManagement() {
         {total > 0 && (
           <div className="transaction-pagination">
             <span>
-              Showing {Math.min((page - 1) * 25 + 1, total)}–{Math.min(page * 25, total)} of {total}
+              Showing {transactions.length} of {total}{' '}
+              {total === 1 ? 'transaction' : 'transactions'}
             </span>
-            <div>
+            {remainingCount > 0 && (
               <button
                 type="button"
                 className="filter-button"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => current - 1)}
+                disabled={isLoadingMore}
+                onClick={() => void loadTransactions(page + 1, true)}
               >
-                Previous
+                {isLoadingMore
+                  ? 'Loading more...'
+                  : `Load more (${Math.min(25, remainingCount)} of ${remainingCount} remaining)`}
               </button>
-              <span>
-                Page {page} of {pageCount}
-              </span>
-              <button
-                type="button"
-                className="filter-button"
-                disabled={page >= pageCount}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                Next
-              </button>
-            </div>
+            )}
           </div>
         )}
       </section>

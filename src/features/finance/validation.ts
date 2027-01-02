@@ -1,5 +1,6 @@
 import {
   accountTypes,
+  categoryIconNames,
   categoryTypes,
   incomeDeductionKinds,
   incomeDeductionPayers,
@@ -18,6 +19,7 @@ import {
   type IncomeDeductionKind,
   type IncomeDeductionPayer,
   manualTransactionTypes,
+  paymentMethods,
   recurringCadences,
   recurringTypes,
   transactionFlags,
@@ -30,6 +32,7 @@ import {
   type LoanType,
   type ManualTransactionType,
   type NewGiftCardInput,
+  type PaymentMethod,
   type TransactionFilters,
   type TransactionFlag,
   type TransactionSplitInput,
@@ -187,23 +190,7 @@ export function parseAccountInput(input: unknown): CreateAccountInput {
   };
 }
 
-const safeIcons = new Set([
-  'briefcase',
-  'sparkle',
-  'chart',
-  'plus',
-  'home',
-  'basket',
-  'coffee',
-  'car',
-  'bolt',
-  'heart',
-  'shield',
-  'bag',
-  'repeat',
-  'receipt',
-  'dots',
-]);
+const safeIcons = new Set<string>(categoryIconNames);
 const safeColors = new Set(['green', 'blue', 'purple', 'gray', 'orange', 'yellow', 'red', 'pink']);
 
 export function parseCategoryInput(input: unknown): CreateCategoryInput {
@@ -516,6 +503,14 @@ function parseTransactionFlag(value: unknown): TransactionFlag | null {
   return value as TransactionFlag;
 }
 
+function parsePaymentMethod(value: unknown): PaymentMethod | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !paymentMethods.includes(value as PaymentMethod)) {
+    throw new InputValidationError('Choose a valid payment method.');
+  }
+  return value as PaymentMethod;
+}
+
 function parseTransactionTags(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   const rawList =
@@ -564,6 +559,9 @@ export function parseUpdateTransactionInput(input: unknown): UpdateTransactionIn
   }
   if (value.tags !== undefined) {
     patch.tags = parseTransactionTags(value.tags);
+  }
+  if (value.paymentMethod !== undefined) {
+    patch.paymentMethod = parsePaymentMethod(value.paymentMethod);
   }
   if (value.transactionDate !== undefined) {
     patch.transactionDate = parseDateWithOptionalTime(
@@ -798,6 +796,8 @@ export function parseCsvImportInput(input: unknown): CsvImportRowInput[] {
     const notes = typeof row.notes === 'string' ? row.notes.trim().slice(0, 4000) : undefined;
     const flag = row.flag !== undefined ? parseTransactionFlag(row.flag) : null;
     const tags = row.tags !== undefined ? parseTransactionTags(row.tags) : [];
+    const paymentMethod =
+      row.paymentMethod !== undefined ? parsePaymentMethod(row.paymentMethod) : null;
     const transactionDate = parseDateWithOptionalTime(
       row.transactionDate,
       row.transactionTime,
@@ -813,6 +813,7 @@ export function parseCsvImportInput(input: unknown): CsvImportRowInput[] {
       ...(notes ? { notes } : {}),
       ...(flag ? { flag } : {}),
       ...(tags.length > 0 ? { tags } : {}),
+      ...(paymentMethod ? { paymentMethod } : {}),
       transactionDate,
     };
   });
@@ -865,6 +866,8 @@ export function parseTransactionInput(input: unknown): CreateTransactionInput {
   const notes = typeof value.notes === 'string' ? value.notes.trim() : '';
   const flag = value.flag !== undefined ? parseTransactionFlag(value.flag) : null;
   const tags = value.tags !== undefined ? parseTransactionTags(value.tags) : [];
+  const paymentMethod =
+    value.paymentMethod !== undefined ? parsePaymentMethod(value.paymentMethod) : null;
   if (notes.length > maxTransactionNotesLength) {
     throw new InputValidationError(
       `Notes must be ${maxTransactionNotesLength} characters or fewer.`,
@@ -890,6 +893,7 @@ export function parseTransactionInput(input: unknown): CreateTransactionInput {
     notes,
     ...(flag ? { flag } : {}),
     ...(tags.length > 0 ? { tags } : {}),
+    ...(paymentMethod ? { paymentMethod } : {}),
     transactionDate,
   };
 }
@@ -1030,6 +1034,10 @@ export function parseTransactionFilters(params: URLSearchParams): TransactionFil
     throw new InputValidationError('Choose a valid transaction flag.');
   }
   const tagParam = params.get('tag')?.trim().slice(0, 32);
+  const paymentMethodParam = params.get('paymentMethod');
+  if (paymentMethodParam && !paymentMethods.includes(paymentMethodParam as PaymentMethod)) {
+    throw new InputValidationError('Choose a valid payment method.');
+  }
   const accountId = accountParam ? objectIdText(accountParam, 'account') : undefined;
   const categoryId = categoryParam ? objectIdText(categoryParam, 'category') : undefined;
   const merchantId = merchantParam ? objectIdText(merchantParam, 'merchant') : undefined;
@@ -1046,6 +1054,9 @@ export function parseTransactionFilters(params: URLSearchParams): TransactionFil
   if (!Number.isInteger(page) || page < 1 || page > 100_000) {
     throw new InputValidationError('Choose a valid transaction page.');
   }
+  const includeVoidedParam = params.get('includeVoided');
+  const includeVoided =
+    includeVoidedParam === 'false' ? false : includeVoidedParam === 'true' ? true : undefined;
   return {
     ...(query ? { query } : {}),
     ...(typeParam ? { type: typeParam as TransactionType } : {}),
@@ -1054,8 +1065,10 @@ export function parseTransactionFilters(params: URLSearchParams): TransactionFil
     ...(merchantId ? { merchantId } : {}),
     ...(flagParam ? { flag: flagParam as TransactionFlag } : {}),
     ...(tagParam ? { tag: tagParam } : {}),
+    ...(paymentMethodParam ? { paymentMethod: paymentMethodParam as PaymentMethod } : {}),
     ...(from ? { from } : {}),
     ...(toDate ? { to: new Date(toDate.getTime() + 86_400_000) } : {}),
+    ...(includeVoided !== undefined ? { includeVoided } : {}),
     page,
     pageSize: 25,
   };

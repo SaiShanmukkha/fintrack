@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import {
+  FormDiscardDialog,
+  FormDraftBanner,
+  useUncontrolledFormDraft,
+} from '@/components/form-draft-guard';
 import { useToast } from '@/components/toast-provider';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
@@ -45,6 +50,7 @@ export function RecurringManagement() {
   const [schedules, setSchedules] = useState<RecurringScheduleRecord[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [type, setType] = useState<RecurringType>('expense');
+  const recurringDraft = useUncontrolledFormDraft('recurring', showForm);
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -142,7 +148,7 @@ export function RecurringManagement() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not save recurring schedule.');
-      formElement.reset();
+      recurringDraft.clearDraft(true);
       setAutoPost(false);
       createRequest.current = null;
       setShowForm(false);
@@ -273,8 +279,15 @@ export function RecurringManagement() {
             className="primary-button"
             type="button"
             onClick={() => {
-              setShowForm((open) => !open);
-              setError('');
+              if (showForm) {
+                recurringDraft.requestClose(() => {
+                  setShowForm(false);
+                  setError('');
+                });
+              } else {
+                setShowForm(true);
+                setError('');
+              }
             }}
           >
             <DashboardIcon name="plus" size={18} />
@@ -321,132 +334,162 @@ export function RecurringManagement() {
               </Link>
             </div>
           ) : (
-            <form className="finance-form recurring-form" onSubmit={createSchedule}>
-              <label className="form-field">
-                <span>
-                  Schedule name <b>*</b>
-                </span>
-                <input name="name" required maxLength={80} placeholder="e.g. Apartment rent" />
-              </label>
-              <label className="form-field">
-                <span>
-                  Type <b>*</b>
-                </span>
-                <select
-                  name="type"
-                  value={type}
-                  onChange={(event) => changeType(event.target.value as RecurringType)}
-                >
-                  <option value="expense">Expense</option>
-                  <option value="income">Income</option>
-                </select>
-              </label>
-              <label className="form-field">
-                <span>
-                  Account <b>*</b>
-                </span>
-                <select
-                  name="accountId"
-                  value={accountId}
-                  onChange={(event) => setAccountId(event.target.value)}
-                  required
-                >
-                  <option value="" disabled>
-                    Select an account
-                  </option>
-                  {activeAccounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.name} · {account.currency}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="form-field">
-                <span>
-                  Category <b>*</b>
-                </span>
-                <select
-                  name="categoryId"
-                  value={categoryId}
-                  onChange={(event) => setCategoryId(event.target.value)}
-                  required
-                >
-                  <option value="" disabled>
-                    Select a category
-                  </option>
-                  {availableCategories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="form-field">
-                <span>
-                  Amount <b>*</b>
-                </span>
-                <div className="amount-input">
-                  <span>{selectedAccount?.currency ?? 'USD'}</span>
-                  <input
-                    name="amount"
-                    type="text"
-                    inputMode="decimal"
-                    pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
+            <>
+              <FormDraftBanner
+                visible={recurringDraft.hasDraft || recurringDraft.isDirty}
+                restored={recurringDraft.draftRestored}
+                onClear={() => {
+                  recurringDraft.clearDraft(true);
+                  setAutoPost(false);
+                }}
+              />
+              <form
+                ref={(el) => recurringDraft.attachForm(el)}
+                className="finance-form recurring-form"
+                onSubmit={createSchedule}
+                onInput={recurringDraft.handleFormChange}
+                onChange={recurringDraft.handleFormChange}
+              >
+                <label className="form-field">
+                  <span>
+                    Schedule name <b>*</b>
+                  </span>
+                  <input name="name" required maxLength={80} placeholder="e.g. Apartment rent" />
+                </label>
+                <label className="form-field">
+                  <span>
+                    Type <b>*</b>
+                  </span>
+                  <select
+                    name="type"
+                    value={type}
+                    onChange={(event) => changeType(event.target.value as RecurringType)}
+                  >
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>
+                    Account <b>*</b>
+                  </span>
+                  <select
+                    name="accountId"
+                    value={accountId}
+                    onChange={(event) => setAccountId(event.target.value)}
                     required
-                    placeholder="0.00"
-                  />
-                </div>
-              </label>
-              <label className="form-field">
-                <span>
-                  Frequency <b>*</b>
-                </span>
-                <select name="cadence" defaultValue="monthly" required>
-                  {Object.entries(cadenceLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
+                  >
+                    <option value="" disabled>
+                      Select an account
                     </option>
-                  ))}
-                </select>
-              </label>
-              <label className="form-field">
-                <span>
-                  First due date <b>*</b>
-                </span>
-                <input
-                  name="startDate"
-                  type="date"
-                  value={startDate}
-                  onChange={(event) => setStartDate(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="form-field form-field-full">
-                <span className="checkbox-inline">
+                    {activeAccounts.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.name} · {account.currency}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>
+                    Category <b>*</b>
+                  </span>
+                  <select
+                    name="categoryId"
+                    value={categoryId}
+                    onChange={(event) => setCategoryId(event.target.value)}
+                    required
+                  >
+                    <option value="" disabled>
+                      Select a category
+                    </option>
+                    {availableCategories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>
+                    Amount <b>*</b>
+                  </span>
+                  <div className="amount-input">
+                    <span>{selectedAccount?.currency ?? 'USD'}</span>
+                    <input
+                      name="amount"
+                      type="text"
+                      inputMode="decimal"
+                      pattern="[0-9]{1,12}(\.[0-9]{1,4})?"
+                      required
+                      placeholder="0.00"
+                    />
+                  </div>
+                </label>
+                <label className="form-field">
+                  <span>
+                    Frequency <b>*</b>
+                  </span>
+                  <select name="cadence" defaultValue="monthly" required>
+                    {Object.entries(cadenceLabels).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>
+                    First due date <b>*</b>
+                  </span>
                   <input
-                    type="checkbox"
-                    checked={autoPost}
-                    onChange={(event) => setAutoPost(event.target.checked)}
-                  />{' '}
-                  <strong>Auto-post to ledger when due</strong>
-                </span>
-                <small className="field-hint">
-                  When enabled, the in-app scheduler automatically records this schedule on its due
-                  date (still ledger-only — no real bank transfers).
-                </small>
-              </label>
-              <div className="form-actions">
-                <span>
-                  {autoPost
-                    ? 'This schedule will be added to the ledger automatically on each due date.'
-                    : 'Each payment is added to the ledger only after you record it.'}
-                </span>
-                <button className="primary-button" type="submit" disabled={isSaving}>
-                  {isSaving ? 'Saving…' : 'Create schedule'}
-                  {!isSaving && <DashboardIcon name="arrow-up" size={15} />}
-                </button>
-              </div>
-            </form>
+                    name="startDate"
+                    type="date"
+                    value={startDate}
+                    onChange={(event) => setStartDate(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="form-field form-field-full">
+                  <span className="checkbox-inline">
+                    <input
+                      type="checkbox"
+                      checked={autoPost}
+                      onChange={(event) => setAutoPost(event.target.checked)}
+                    />{' '}
+                    <strong>Auto-post to ledger when due</strong>
+                  </span>
+                  <small className="field-hint">
+                    When enabled, the in-app scheduler automatically records this schedule on its
+                    due date (still ledger-only — no real bank transfers).
+                  </small>
+                </label>
+                <div className="form-actions">
+                  <span>
+                    {autoPost
+                      ? 'This schedule will be added to the ledger automatically on each due date.'
+                      : 'Each payment is added to the ledger only after you record it.'}
+                  </span>
+                  <div className="form-actions-buttons">
+                    <button
+                      className="filter-button"
+                      type="button"
+                      onClick={() =>
+                        recurringDraft.requestClose(() => {
+                          setShowForm(false);
+                          setError('');
+                        })
+                      }
+                    >
+                      Cancel
+                    </button>
+                    <button className="primary-button" type="submit" disabled={isSaving}>
+                      {isSaving ? 'Saving…' : 'Create schedule'}
+                      {!isSaving && <DashboardIcon name="arrow-up" size={15} />}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </>
           )}
         </section>
       )}
@@ -593,6 +636,11 @@ export function RecurringManagement() {
         onConfirm={() => {
           if (pendingStatusSchedule) void updateStatus(pendingStatusSchedule);
         }}
+      />
+      <FormDiscardDialog
+        open={recurringDraft.confirmOpen}
+        onConfirm={recurringDraft.confirmDiscard}
+        onCancel={recurringDraft.cancelDiscard}
       />
     </div>
   );
