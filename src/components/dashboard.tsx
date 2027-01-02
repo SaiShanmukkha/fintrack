@@ -66,7 +66,7 @@ function transactionAmount(transaction: TransactionRecord) {
   )
     return `+${value}`;
   if (transaction.type === 'expense' || transaction.type === 'loan-payment') return `−${value}`;
-  return value;
+  return `⇄ ${value}`;
 }
 
 function CurrencyAmounts({
@@ -445,9 +445,7 @@ export function Dashboard({ initialData }: { initialData?: DashboardData } = {})
                             </small>
                           </span>
                           <span className="transaction-account">{transaction.accountName}</span>
-                          <strong
-                            className={`transaction-amount ${transaction.type === 'income' || transaction.type === 'refund' ? 'positive' : ''}`}
-                          >
+                          <strong className={`transaction-amount ${transaction.type}`}>
                             {transactionAmount(transaction)}
                           </strong>
                         </div>

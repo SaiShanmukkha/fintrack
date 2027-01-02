@@ -18,6 +18,7 @@ function transactionValidator(
   includeSplitsAndVoidFields = false,
   includeFlagAndTags = false,
   includeCardPayment = false,
+  includePaymentMethod = false,
 ): Document {
   const required = [
     'ownerId',
@@ -145,6 +146,28 @@ function transactionValidator(
                 bsonType: ['array', 'null'],
                 maxItems: 10,
                 items: { bsonType: 'string', minLength: 1, maxLength: 32 },
+              },
+            }
+          : {}),
+        ...(includePaymentMethod
+          ? {
+              paymentMethod: {
+                enum: [
+                  'card',
+                  'apple-pay',
+                  'google-pay',
+                  'samsung-pay',
+                  'zelle',
+                  'venmo',
+                  'paypal',
+                  'cash',
+                  'direct-deposit',
+                  'ach',
+                  'check',
+                  'wire',
+                  'other',
+                  null,
+                ],
               },
             }
           : {}),
@@ -1597,6 +1620,44 @@ async function applyMigrations(db: Db): Promise<void> {
     await ensureCollection(db, {
       name: 'transactions',
       validator: transactionValidator(true, true, true, true, 4000, true, true, true, true, true),
+    });
+  });
+
+  await applyMigration(db, '0019-transaction-payment-method', 19, async () => {
+    await ensureCollection(db, {
+      name: 'transactions',
+      validator: transactionValidator(
+        true,
+        true,
+        true,
+        true,
+        4000,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+      ),
+    });
+  });
+
+  await applyMigration(db, '0020-direct-deposit-payment-method', 20, async () => {
+    await ensureCollection(db, {
+      name: 'transactions',
+      validator: transactionValidator(
+        true,
+        true,
+        true,
+        true,
+        4000,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+      ),
     });
   });
 }

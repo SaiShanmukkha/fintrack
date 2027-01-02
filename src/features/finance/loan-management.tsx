@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
+import {
+  FormDiscardDialog,
+  FormDraftBanner,
+  useUncontrolledFormDraft,
+} from '@/components/form-draft-guard';
 import { useToast } from '@/components/toast-provider';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { formatMoney } from '@/lib/format-money';
@@ -67,6 +72,7 @@ export function LoanManagement() {
   const [busyPaymentLoanId, setBusyPaymentLoanId] = useState('');
   const [showLoanForm, setShowLoanForm] = useState(false);
   const [interestMethod, setInterestMethod] = useState<LoanInterestMethod>('fixed-apr');
+  const loanDraft = useUncontrolledFormDraft('loan', showLoanForm);
   const [paymentLoanId, setPaymentLoanId] = useState('');
   const [expandedLoanId, setExpandedLoanId] = useState('');
   const [originationDate, setOriginationDate] = useState('');
@@ -139,7 +145,7 @@ export function LoanManagement() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not save loan.');
       createRequest.current = null;
-      formElement.reset();
+      loanDraft.clearDraft(true);
       setInterestMethod('fixed-apr');
       setShowLoanForm(false);
       const message = `${body.loan.name} was added to your loans.`;
@@ -233,8 +239,15 @@ export function LoanManagement() {
             className="primary-button"
             type="button"
             onClick={() => {
-              setShowLoanForm((open) => !open);
-              setError('');
+              if (showLoanForm) {
+                loanDraft.requestClose(() => {
+                  setShowLoanForm(false);
+                  setError('');
+                });
+              } else {
+                setShowLoanForm(true);
+                setError('');
+              }
             }}
           >
             <DashboardIcon name="plus" size={18} />
@@ -267,7 +280,21 @@ export function LoanManagement() {
               <p>Store the original balance, lender terms, and your first due date.</p>
             </div>
           </div>
-          <form className="finance-form" onSubmit={createLoan}>
+          <FormDraftBanner
+            visible={loanDraft.hasDraft || loanDraft.isDirty}
+            restored={loanDraft.draftRestored}
+            onClear={() => {
+              loanDraft.clearDraft(true);
+              setInterestMethod('fixed-apr');
+            }}
+          />
+          <form
+            ref={(el) => loanDraft.attachForm(el)}
+            className="finance-form"
+            onSubmit={createLoan}
+            onInput={loanDraft.handleFormChange}
+            onChange={loanDraft.handleFormChange}
+          >
             <div className="form-grid">
               <label className="form-field">
                 <span>
@@ -398,10 +425,24 @@ export function LoanManagement() {
             </div>
             <div className="form-actions">
               <span>Loan details stay private to your finance workspace.</span>
-              <button className="primary-button" type="submit" disabled={isSaving}>
-                {isSaving ? 'Saving…' : 'Save loan'}
-                {!isSaving && <DashboardIcon name="arrow-up" size={15} />}
-              </button>
+              <div className="form-actions-buttons">
+                <button
+                  className="filter-button"
+                  type="button"
+                  onClick={() =>
+                    loanDraft.requestClose(() => {
+                      setShowLoanForm(false);
+                      setError('');
+                    })
+                  }
+                >
+                  Cancel
+                </button>
+                <button className="primary-button" type="submit" disabled={isSaving}>
+                  {isSaving ? 'Saving…' : 'Save loan'}
+                  {!isSaving && <DashboardIcon name="arrow-up" size={15} />}
+                </button>
+              </div>
             </div>
           </form>
         </section>
@@ -710,6 +751,11 @@ export function LoanManagement() {
           </div>
         )}
       </section>
+      <FormDiscardDialog
+        open={loanDraft.confirmOpen}
+        onConfirm={loanDraft.confirmDiscard}
+        onCancel={loanDraft.cancelDiscard}
+      />
     </div>
   );
 }

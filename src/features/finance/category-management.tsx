@@ -1,29 +1,25 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { DashboardIcon } from '@/components/dashboard-icon';
+import { DashboardIcon, type IconName } from '@/components/dashboard-icon';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import {
+  FormDiscardDialog,
+  FormDraftBanner,
+  useUncontrolledFormDraft,
+} from '@/components/form-draft-guard';
 import { useToast } from '@/components/toast-provider';
-import { categoryTypes, type CategoryRecord, type CategoryType } from './types';
+import {
+  categoryIconNames,
+  categoryIconOptions,
+  categoryTypes,
+  type CategoryIconName,
+  type CategoryRecord,
+  type CategoryType,
+} from './types';
 
-const categoryIcons = [
-  'home',
-  'basket',
-  'coffee',
-  'car',
-  'bolt',
-  'heart',
-  'shield',
-  'bag',
-  'repeat',
-  'receipt',
-  'briefcase',
-  'chart',
-  'sparkle',
-  'plus',
-  'dots',
-];
+const categoryIconSet = new Set<string>(categoryIconNames);
 const categoryColors = ['green', 'blue', 'purple', 'gray', 'orange', 'yellow', 'red', 'pink'];
 
 type PendingCategoryAction =
@@ -45,6 +41,9 @@ export function CategoryManagement() {
   const [showArchived, setShowArchived] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<CategoryRecord | null>(null);
+  const [selectedIcon, setSelectedIcon] = useState<CategoryIconName>('dots');
+  const [selectedColor, setSelectedColor] = useState('green');
+  const categoryDraft = useUncontrolledFormDraft('category', showForm, editing === null);
   const [pendingAction, setPendingAction] = useState<PendingCategoryAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -111,6 +110,7 @@ export function CategoryManagement() {
       const message = `${body.category.name} was added.`;
       setSuccess(message);
       toast.success(message);
+      categoryDraft.clearDraft(true);
       setShowForm(false);
       formElement.reset();
       await loadCategories();
@@ -138,6 +138,7 @@ export function CategoryManagement() {
         const message = 'Category updated.';
         setSuccess(message);
         toast.success(message);
+        categoryDraft.clearDraft(true);
         setEditing(null);
         setShowForm(false);
       } else if (pendingAction.kind === 'permanent-delete') {
@@ -188,6 +189,10 @@ export function CategoryManagement() {
 
   function startEdit(category: CategoryRecord) {
     setEditing(category);
+    setSelectedIcon(
+      categoryIconSet.has(category.icon) ? (category.icon as CategoryIconName) : 'dots',
+    );
+    setSelectedColor(categoryColors.includes(category.color) ? category.color : 'green');
     setShowForm(true);
     setError('');
     window.setTimeout(() => document.getElementById('category-name')?.focus(), 0);
@@ -212,9 +217,19 @@ export function CategoryManagement() {
             className="primary-button"
             type="button"
             onClick={() => {
-              setEditing(null);
-              setShowForm((open) => !open);
-              setError('');
+              if (showForm && !editing) {
+                categoryDraft.requestClose(() => {
+                  setEditing(null);
+                  setShowForm(false);
+                  setError('');
+                });
+              } else {
+                setEditing(null);
+                setSelectedIcon('dots');
+                setSelectedColor('green');
+                setShowForm(true);
+                setError('');
+              }
             }}
           >
             <DashboardIcon name="plus" size={18} />
@@ -253,10 +268,24 @@ export function CategoryManagement() {
               {editing ? 'EDIT' : '01'} <i>/</i> 02
             </span>
           </div>
+          {!editing && (
+            <FormDraftBanner
+              visible={categoryDraft.hasDraft || categoryDraft.isDirty}
+              restored={categoryDraft.draftRestored}
+              onClear={() => {
+                categoryDraft.clearDraft(true);
+                setSelectedIcon('dots');
+                setSelectedColor('green');
+              }}
+            />
+          )}
           <form
+            ref={(el) => categoryDraft.attachForm(el)}
             key={editing?.id ?? 'new-category'}
             className="finance-form category-form"
             onSubmit={saveCategory}
+            onInput={categoryDraft.handleFormChange}
+            onChange={categoryDraft.handleFormChange}
           >
             <label className="form-field">
               <span>
@@ -285,18 +314,12 @@ export function CategoryManagement() {
               </select>
             </label>
             <label className="form-field">
-              <span>Icon</span>
-              <select name="icon" defaultValue={editing?.icon ?? 'dots'}>
-                {categoryIcons.map((icon) => (
-                  <option value={icon} key={icon}>
-                    {icon.charAt(0).toUpperCase() + icon.slice(1).replace('-', ' ')}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="form-field">
               <span>Color</span>
-              <select name="color" defaultValue={editing?.color ?? 'green'}>
+              <select
+                name="color"
+                value={selectedColor}
+                onChange={(event) => setSelectedColor(event.target.value)}
+              >
                 {categoryColors.map((color) => (
                   <option value={color} key={color}>
                     {color.charAt(0).toUpperCase() + color.slice(1)}
@@ -304,12 +327,62 @@ export function CategoryManagement() {
                 ))}
               </select>
             </label>
+            <div className="form-field category-icon-field">
+              <span className="category-icon-field-head">
+                <span>Icon</span>
+                <span className="category-icon-selected-preview">
+                  <span className={`managed-category-icon ${selectedColor}`}>
+                    <DashboardIcon name={selectedIcon} size={14} />
+                  </span>
+                  <small>
+                    {categoryIconOptions.find((opt) => opt.value === selectedIcon)?.label ??
+                      'Other'}
+                  </small>
+                </span>
+              </span>
+              <input type="hidden" name="icon" value={selectedIcon} />
+              <div className="category-icon-picker" role="radiogroup" aria-label="Category icon">
+                {categoryIconOptions.map((option) => {
+                  const isSelected = selectedIcon === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-label={option.label}
+                      title={option.label}
+                      className={`category-icon-option ${isSelected ? `is-selected ${selectedColor}` : ''}`}
+                      onClick={() => setSelectedIcon(option.value)}
+                    >
+                      <DashboardIcon name={option.value} size={16} />
+                      <span>{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="form-actions">
               <span>Built-in categories can be renamed or archived.</span>
-              <button className="primary-button" type="submit">
-                {editing ? 'Save changes' : 'Create category'}{' '}
-                <DashboardIcon name="arrow-up" size={15} />
-              </button>
+              <div className="form-actions-buttons">
+                <button
+                  className="filter-button"
+                  type="button"
+                  onClick={() =>
+                    categoryDraft.requestClose(() => {
+                      setEditing(null);
+                      setShowForm(false);
+                      setError('');
+                    })
+                  }
+                >
+                  Cancel
+                </button>
+                <button className="primary-button" type="submit">
+                  {editing ? 'Save changes' : 'Create category'}{' '}
+                  <DashboardIcon name="arrow-up" size={15} />
+                </button>
+              </div>
             </div>
           </form>
         </section>
@@ -477,6 +550,11 @@ export function CategoryManagement() {
         onConfirm={() => void executePendingAction()}
         onCancel={() => setPendingAction(null)}
       />
+      <FormDiscardDialog
+        open={categoryDraft.confirmOpen}
+        onConfirm={categoryDraft.confirmDiscard}
+        onCancel={categoryDraft.cancelDiscard}
+      />
     </div>
   );
 }
@@ -621,25 +699,6 @@ function CategoryGroup({
 }
 
 function CategoryIcon({ name }: { name: string }) {
-  const allowed = categoryIcons.includes(name) ? name : 'dots';
-  if (
-    allowed === 'home' ||
-    allowed === 'basket' ||
-    allowed === 'coffee' ||
-    allowed === 'car' ||
-    allowed === 'bolt' ||
-    allowed === 'heart' ||
-    allowed === 'shield' ||
-    allowed === 'bag' ||
-    allowed === 'repeat' ||
-    allowed === 'receipt' ||
-    allowed === 'briefcase' ||
-    allowed === 'chart' ||
-    allowed === 'sparkle' ||
-    allowed === 'plus' ||
-    allowed === 'dots'
-  ) {
-    return <DashboardIcon name={allowed} size={17} />;
-  }
-  return <DashboardIcon name="dots" size={17} />;
+  const iconName: IconName = categoryIconSet.has(name) ? (name as IconName) : 'dots';
+  return <DashboardIcon name={iconName} size={17} />;
 }

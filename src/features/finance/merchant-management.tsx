@@ -5,6 +5,11 @@ import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import {
+  FormDiscardDialog,
+  FormDraftBanner,
+  useUncontrolledFormDraft,
+} from '@/components/form-draft-guard';
 import { useToast } from '@/components/toast-provider';
 import type { MerchantRecord } from './types';
 
@@ -26,6 +31,7 @@ export function MerchantManagement() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<MerchantRecord | null>(null);
+  const merchantDraft = useUncontrolledFormDraft('merchant', showForm, editing === null);
   const [pendingAction, setPendingAction] = useState<PendingMerchantAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -88,6 +94,7 @@ export function MerchantManagement() {
         : `${body.merchant.name} was added.`;
       setSuccess(message);
       toast.success(message);
+      merchantDraft.clearDraft(true);
       setEditing(null);
       setShowForm(false);
       formElement.reset();
@@ -178,9 +185,17 @@ export function MerchantManagement() {
             className="primary-button"
             type="button"
             onClick={() => {
-              setEditing(null);
-              setShowForm((current) => !current);
-              setError('');
+              if (showForm && !editing) {
+                merchantDraft.requestClose(() => {
+                  setEditing(null);
+                  setShowForm(false);
+                  setError('');
+                });
+              } else {
+                setEditing(null);
+                setShowForm(true);
+                setError('');
+              }
             }}
           >
             <DashboardIcon name="plus" size={18} />
@@ -215,7 +230,21 @@ export function MerchantManagement() {
               <p>Use consistent store names to keep purchase history clean.</p>
             </div>
           </div>
-          <form className="finance-form" onSubmit={saveMerchant} key={editing?.id ?? 'new'}>
+          {!editing && (
+            <FormDraftBanner
+              visible={merchantDraft.hasDraft || merchantDraft.isDirty}
+              restored={merchantDraft.draftRestored}
+              onClear={() => merchantDraft.clearDraft(true)}
+            />
+          )}
+          <form
+            ref={(el) => merchantDraft.attachForm(el)}
+            className="finance-form"
+            onSubmit={saveMerchant}
+            onInput={merchantDraft.handleFormChange}
+            onChange={merchantDraft.handleFormChange}
+            key={editing?.id ?? 'new'}
+          >
             <label className="form-field">
               <span>
                 Merchant name <b>*</b>
@@ -236,10 +265,25 @@ export function MerchantManagement() {
                   ? 'Renaming updates how this merchant appears on past purchases.'
                   : 'New merchants appear immediately in purchase autosuggest.'}
               </span>
-              <button className="primary-button" type="submit">
-                {editing ? 'Save changes' : 'Save merchant'}{' '}
-                <DashboardIcon name="arrow-up" size={15} />
-              </button>
+              <div className="form-actions-buttons">
+                <button
+                  className="filter-button"
+                  type="button"
+                  onClick={() =>
+                    merchantDraft.requestClose(() => {
+                      setEditing(null);
+                      setShowForm(false);
+                      setError('');
+                    })
+                  }
+                >
+                  Cancel
+                </button>
+                <button className="primary-button" type="submit">
+                  {editing ? 'Save changes' : 'Save merchant'}{' '}
+                  <DashboardIcon name="arrow-up" size={15} />
+                </button>
+              </div>
             </div>
           </form>
         </section>
@@ -467,6 +511,11 @@ export function MerchantManagement() {
         busy={isSubmitting}
         onConfirm={() => void executePendingAction()}
         onCancel={() => setPendingAction(null)}
+      />
+      <FormDiscardDialog
+        open={merchantDraft.confirmOpen}
+        onConfirm={merchantDraft.confirmDiscard}
+        onCancel={merchantDraft.cancelDiscard}
       />
     </div>
   );

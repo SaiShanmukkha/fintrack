@@ -7,6 +7,7 @@ import { DashboardIcon } from '@/components/dashboard-icon';
 import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { TransactionEntryModal } from './transaction-entry-form';
 import { useToast } from '@/components/toast-provider';
 import { formatMoney } from '@/lib/format-money';
 import { markdownPlainPreview } from '@/lib/markdown';
@@ -58,12 +59,15 @@ export function AccountDetail({ accountId }: { accountId: string }) {
   const [detail, setDetail] = useState<AccountDetailSummary | null>(null);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [totalTransactions, setTotalTransactions] = useState(0);
+  const [voidedCount, setVoidedCount] = useState(0);
+  const [showVoided, setShowVoided] = useState(false);
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingTx, setIsLoadingTx] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
+  const [showAddTxModal, setShowAddTxModal] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -85,13 +89,18 @@ export function AccountDetail({ accountId }: { accountId: string }) {
   const loadTransactions = useCallback(async () => {
     setIsLoadingTx(true);
     try {
-      const params = new URLSearchParams({ accountId, page: String(page) });
+      const params = new URLSearchParams({
+        accountId,
+        page: String(page),
+        includeVoided: String(showVoided),
+      });
       if (activeQuery.trim()) params.set('q', activeQuery.trim());
       const response = await fetch(`/api/transactions?${params.toString()}`, { cache: 'no-store' });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not load related transactions.');
       setTransactions(body.transactions as TransactionRecord[]);
       setTotalTransactions(body.total as number);
+      setVoidedCount(Number(body.voidedCount ?? 0));
     } catch (loadError) {
       toast.error(
         loadError instanceof Error ? loadError.message : 'Could not load related transactions.',
@@ -99,7 +108,7 @@ export function AccountDetail({ accountId }: { accountId: string }) {
     } finally {
       setIsLoadingTx(false);
     }
-  }, [accountId, page, activeQuery, toast]);
+  }, [accountId, page, activeQuery, showVoided, toast]);
 
   useEffect(() => {
     // Load account detail after the view mounts or the selected account changes.
@@ -495,12 +504,38 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                 </h2>
                 <p>All ledger entries touching this account as source or transfer destination.</p>
               </div>
-              {canManage && !account.archived && !account.recycledAt && (
-                <Link className="primary-button" href="/transactions">
-                  <DashboardIcon name="plus" size={16} />
-                  Add transaction
-                </Link>
-              )}
+              <div className="account-view-controls">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showVoided}
+                  className={`timeline-archived-toggle ${showVoided ? 'is-on' : ''}`}
+                  onClick={() => {
+                    setPage(1);
+                    setShowVoided((current) => !current);
+                  }}
+                >
+                  <span className="timeline-archived-switch" aria-hidden="true">
+                    <span className="timeline-archived-thumb" />
+                  </span>
+                  <span>{showVoided ? 'Showing voided' : 'Show voided'}</span>
+                  {voidedCount > 0 && (
+                    <span className="timeline-archived-bubble" aria-label={`${voidedCount} voided`}>
+                      {voidedCount}
+                    </span>
+                  )}
+                </button>
+                {canManage && !account.archived && !account.recycledAt && (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => setShowAddTxModal(true)}
+                  >
+                    <DashboardIcon name="plus" size={16} />
+                    Add transaction
+                  </button>
+                )}
+              </div>
             </div>
 
             <form
@@ -552,7 +587,14 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                   const isPositive =
                     transaction.type === 'income' ||
                     transaction.type === 'refund' ||
+                    transaction.type === 'card-payment' ||
                     isIncomingTransfer;
+                  const amountTone =
+                    transaction.type === 'transfer'
+                      ? isIncomingTransfer
+                        ? 'income'
+                        : 'expense'
+                      : transaction.type;
                   return (
                     <article className="ledger-row" key={transaction.id}>
                       <span className={`ledger-type-icon ${transaction.type}`}>
@@ -604,9 +646,7 @@ export function AccountDetail({ accountId }: { accountId: string }) {
                         }).format(new Date(`${transaction.transactionDate}T00:00:00Z`))}
                       </time>
                       <div className="ledger-row-end">
-                        <strong
-                          className={`ledger-amount ${isPositive ? 'income' : transaction.type}`}
-                        >
+                        <strong className={`ledger-amount ${amountTone}`}>
                           {isPositive ? '+' : '−'}
                           {formatMoney(transaction.amountMinorUnits, transaction.currency)}
                         </strong>
@@ -666,6 +706,17 @@ export function AccountDetail({ accountId }: { accountId: string }) {
         busy={isSubmitting}
         onConfirm={() => void executePendingAction()}
         onCancel={() => setPendingAction(null)}
+      />
+      <TransactionEntryModal
+        open={showAddTxModal}
+        defaultAccountId={account?.id}
+        onClose={() => setShowAddTxModal(false)}
+        onSaved={async () => {
+          setShowAddTxModal(false);
+          setPage(1);
+          await Promise.all([loadAccount(), loadTransactions()]);
+          router.refresh();
+        }}
       />
     </div>
   );

@@ -18,6 +18,7 @@ import {
 import {
   defaultCategories,
   defaultDeductionSuggestions,
+  paymentMethodLabels,
   type AccountDetailSummary,
   type AccountMonthReconciliationRecord,
   type AccountMonthStatementRecord,
@@ -46,6 +47,7 @@ import {
   type LoanStatus,
   type MerchantRecord,
   type PaycheckTemplateRecord,
+  type PaymentMethod,
   type ProfileSummary,
   type RecurringScheduleRecord,
   type RecurringStatus,
@@ -200,6 +202,7 @@ type TransactionDocument = {
   notes: string;
   flag?: TransactionFlag | null;
   tags?: string[] | null;
+  paymentMethod?: PaymentMethod | null;
   transactionDate: Date;
   voidedAt?: Date | null;
   voidReason?: string | null;
@@ -826,21 +829,40 @@ async function hydrateAccountRecords(
   documents: AccountDocument[],
 ): Promise<AccountRecord[]> {
   if (documents.length === 0) return [];
-  const cutoffBranches = documents
+  const cutoffEntries = documents
     .filter((doc) => doc.openingBalanceDate instanceof Date)
-    .map((doc) => ({
-      case: { $eq: ['$effects.accountId', doc._id] },
-      then: {
-        $cond: [{ $gte: ['$transactionDate', doc.openingBalanceDate] }, '$effects.delta', 0],
-      },
-    }));
+    .map((doc) => ({ accountId: doc._id, cutoff: doc.openingBalanceDate }));
 
   const effectiveDeltaExpr =
-    cutoffBranches.length > 0
+    cutoffEntries.length > 0
       ? {
-          $switch: {
-            branches: cutoffBranches,
-            default: '$effects.delta',
+          $let: {
+            vars: {
+              matched: {
+                $arrayElemAt: [
+                  {
+                    $filter: {
+                      input: cutoffEntries,
+                      as: 'c',
+                      cond: { $eq: ['$$c.accountId', '$effects.accountId'] },
+                    },
+                  },
+                  0,
+                ],
+              },
+            },
+            in: {
+              $cond: [
+                {
+                  $and: [
+                    { $ne: [{ $ifNull: ['$$matched.cutoff', null] }, null] },
+                    { $lt: ['$transactionDate', '$$matched.cutoff'] },
+                  ],
+                },
+                0,
+                '$effects.delta',
+              ],
+            },
           },
         }
       : '$effects.delta';
@@ -1838,6 +1860,7 @@ function transactionRecord(
     notes: document.notes,
     flag: document.flag ?? null,
     tags: document.tags ?? [],
+    paymentMethod: document.paymentMethod ?? null,
     transactionDate: document.transactionDate.toISOString().slice(0, 10),
     transactionTime: formatUtcTime(document.transactionDate),
     voidedAt: document.voidedAt ? document.voidedAt.toISOString() : null,
@@ -2021,6 +2044,7 @@ export async function createTransaction(
     notes: input.notes,
     flag: input.flag ?? null,
     tags: input.tags?.length ? input.tags : null,
+    paymentMethod: input.paymentMethod ?? null,
     transactionDate: input.transactionDate,
     createdAt: now,
     schemaVersion: 1,
@@ -2661,28 +2685,38 @@ export async function recordRecurringPayment(
 export async function listTransactions(
   ownerId: string,
   filters: TransactionFilters = {},
-): Promise<{ transactions: TransactionRecord[]; total: number; page: number; pageSize: number }> {
+): Promise<{
+  transactions: TransactionRecord[];
+  total: number;
+  voidedCount: number;
+  page: number;
+  pageSize: number;
+}> {
   const db = await database();
-  const query: Document = { ownerId };
-  if (filters.type) query.type = filters.type;
+  const baseQuery: Document = { ownerId };
+  const baseAndConditions: Document[] = [];
+  if (filters.type) baseQuery.type = filters.type;
   if (filters.accountId && ObjectId.isValid(filters.accountId)) {
     const accountId = new ObjectId(filters.accountId);
-    query.$or = [{ accountId }, { destinationAccountId: accountId }];
+    baseAndConditions.push({ $or: [{ accountId }, { destinationAccountId: accountId }] });
   }
   if (filters.categoryId && ObjectId.isValid(filters.categoryId)) {
-    query.categoryId = new ObjectId(filters.categoryId);
+    baseQuery.categoryId = new ObjectId(filters.categoryId);
   }
   if (filters.merchantId && ObjectId.isValid(filters.merchantId)) {
-    query.merchantId = new ObjectId(filters.merchantId);
+    baseQuery.merchantId = new ObjectId(filters.merchantId);
   }
   if (filters.flag) {
-    query.flag = filters.flag;
+    baseQuery.flag = filters.flag;
   }
   if (filters.tag) {
-    query.tags = new RegExp(`^${filters.tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    baseQuery.tags = new RegExp(`^${filters.tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  }
+  if (filters.paymentMethod) {
+    baseQuery.paymentMethod = filters.paymentMethod;
   }
   if (filters.from || filters.to) {
-    query.transactionDate = {
+    baseQuery.transactionDate = {
       ...(filters.from ? { $gte: filters.from } : {}),
       ...(filters.to ? { $lt: filters.to } : {}),
     };
@@ -2690,23 +2724,36 @@ export async function listTransactions(
   const search = filters.query?.trim();
   if (search) {
     const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    query.$and = [{ $or: [{ description: pattern }, { notes: pattern }] }];
+    baseAndConditions.push({ $or: [{ description: pattern }, { notes: pattern }] });
   }
+  const listAndConditions =
+    filters.includeVoided === false
+      ? [...baseAndConditions, notVoidedTransactionFilter]
+      : baseAndConditions;
+  const listQuery: Document =
+    listAndConditions.length > 0 ? { ...baseQuery, $and: listAndConditions } : baseQuery;
+  const voidedCountQuery: Document = {
+    ...baseQuery,
+    ...(baseAndConditions.length > 0 ? { $and: baseAndConditions } : {}),
+    voidedAt: { $type: 'date' },
+  };
   const page = Math.max(1, Math.floor(filters.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.floor(filters.pageSize ?? 25)));
   const collection = transactionCollection(db);
-  const [documents, total] = await Promise.all([
+  const [documents, total, voidedCount] = await Promise.all([
     collection
-      .find(query)
+      .find(listQuery)
       .sort({ transactionDate: -1, _id: -1 })
       .skip((page - 1) * pageSize)
       .limit(pageSize)
       .toArray(),
-    collection.countDocuments(query),
+    collection.countDocuments(listQuery),
+    collection.countDocuments(voidedCountQuery),
   ]);
   return {
     transactions: await populateTransactionRecords(db, ownerId, documents),
     total,
+    voidedCount,
     page,
     pageSize,
   };
@@ -2888,6 +2935,17 @@ export async function updateTransaction(
       field: 'Flag',
       before: current.flag ?? null,
       after: patch.flag,
+    });
+  }
+  if (
+    patch.paymentMethod !== undefined &&
+    patch.paymentMethod !== (current.paymentMethod ?? null)
+  ) {
+    set.paymentMethod = patch.paymentMethod;
+    changes.push({
+      field: 'Payment method',
+      before: current.paymentMethod ? paymentMethodLabels[current.paymentMethod] : null,
+      after: patch.paymentMethod ? paymentMethodLabels[patch.paymentMethod] : null,
     });
   }
   if (patch.tags !== undefined) {
@@ -3766,6 +3824,9 @@ export async function exportTransactionsCsv(
   if (filters.tag) {
     query.tags = new RegExp(`^${filters.tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
   }
+  if (filters.paymentMethod) {
+    query.paymentMethod = filters.paymentMethod;
+  }
   if (filters.from || filters.to) {
     query.transactionDate = {
       ...(filters.from ? { $gte: filters.from } : {}),
@@ -3796,6 +3857,7 @@ export async function exportTransactionsCsv(
     'Amount',
     'Gross Amount',
     'Currency',
+    'Payment Method',
     'Flag',
     'Tags',
     'Notes',
@@ -3820,6 +3882,7 @@ export async function exportTransactionsCsv(
         formatMoney(tx.amountMinorUnits, tx.currency),
         tx.grossAmountMinorUnits !== null ? formatMoney(tx.grossAmountMinorUnits, tx.currency) : '',
         tx.currency,
+        tx.paymentMethod ? paymentMethodLabels[tx.paymentMethod] : '',
         tx.flag ?? '',
         tx.tags.join('; '),
         tx.notes.replace(/\r?\n/g, ' '),

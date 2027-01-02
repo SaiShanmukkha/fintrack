@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
 
-type IconName =
+export type IconName =
   | 'activity'
   | 'alert'
   | 'arrow-down'
   | 'arrow-left'
   | 'arrow-up'
+  | 'baby'
   | 'bag'
   | 'basket'
   | 'bolt'
   | 'bell'
+  | 'book'
   | 'briefcase'
   | 'car'
   | 'calendar'
@@ -21,37 +23,56 @@ type IconName =
   | 'chevron-right'
   | 'close'
   | 'coffee'
+  | 'coins'
   | 'credit-card'
   | 'dots'
   | 'download'
+  | 'dumbbell'
   | 'edit'
   | 'eye'
   | 'file'
+  | 'fuel'
+  | 'gamepad'
+  | 'gift'
+  | 'graduation'
   | 'grid'
   | 'heart'
   | 'help'
   | 'hide'
   | 'history'
   | 'home'
+  | 'landmark'
   | 'logout'
   | 'menu'
   | 'moon'
   | 'more'
+  | 'music'
   | 'paperclip'
+  | 'paw'
+  | 'phone'
+  | 'piggy'
+  | 'pill'
+  | 'plane'
   | 'plus'
   | 'receipt'
   | 'repeat'
   | 'restore'
   | 'search'
   | 'shield'
+  | 'shirt'
   | 'settings'
   | 'sliders'
   | 'sun'
   | 'sparkle'
+  | 'tag'
   | 'trash'
+  | 'tv'
   | 'upload'
   | 'user'
-  | 'wallet';
+  | 'utensils'
+  | 'wallet'
+  | 'wifi'
+  | 'wrench';
 
 const icons: Record<IconName, ReactNode> = {
   activity: <path d="M3 12h4l3-8 4 16 3-8h4" />,
@@ -240,6 +261,130 @@ const icons: Record<IconName, ReactNode> = {
     <>
       <path d="M4 6.5h15a2 2 0 0 1 2 2V19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13" />
       <path d="M21 11h-5a2 2 0 0 0 0 4h5M16 13h.01" />
+    </>
+  ),
+  baby: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M9 12h.01M15 12h.01M9.5 15.5a3.5 3.5 0 0 0 5 0M12 4a2.5 2.5 0 0 1 2 3.5" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z" />
+      <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
+    </>
+  ),
+  coins: (
+    <>
+      <circle cx="8.5" cy="8.5" r="5" />
+      <path d="M18.1 10.4a5 5 0 1 1-7.7 7.7" />
+      <path d="M8.5 6.5v4M14 14h2" />
+    </>
+  ),
+  dumbbell: (
+    <>
+      <path d="M6.5 6.5 17.5 17.5M21 21l-1-1M3 3l1 1M18 22l4-4M2 6l4-4M3 10l7-7M14 21l7-7" />
+    </>
+  ),
+  fuel: (
+    <>
+      <path d="M4 20V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15M3 20h13M7 7h5v4H7z" />
+      <path d="M15 11h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2v-7l-2.5-2.5" />
+    </>
+  ),
+  gamepad: (
+    <>
+      <rect x="2.5" y="6.5" width="19" height="11" rx="4" />
+      <path d="M7.5 10v4M5.5 12h4M15.5 11h.01M17.5 13h.01" />
+    </>
+  ),
+  gift: (
+    <>
+      <rect x="3" y="8" width="18" height="4" rx="1" />
+      <path d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+      <path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5" />
+    </>
+  ),
+  graduation: (
+    <>
+      <path d="m2 10 10-5 10 5-10 5-10-5Z" />
+      <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5M22 10v6" />
+    </>
+  ),
+  landmark: (
+    <>
+      <path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M3 11l9-7 9 7H3Z" />
+    </>
+  ),
+  music: (
+    <>
+      <path d="M9 18V6l11-2v12" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="17.5" cy="16" r="2.5" />
+    </>
+  ),
+  paw: (
+    <>
+      <circle cx="7.5" cy="8.5" r="1.5" />
+      <circle cx="12" cy="6.5" r="1.5" />
+      <circle cx="16.5" cy="8.5" r="1.5" />
+      <path d="M7 15.5c0-2.2 2.2-4 5-4s5 1.8 5 4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3Z" />
+    </>
+  ),
+  phone: (
+    <>
+      <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+      <path d="M11 18h2" />
+    </>
+  ),
+  piggy: (
+    <>
+      <path d="M19 11a7 7 0 0 0-13.5-2.5L3 9v3l2 1a7 7 0 0 0 2.5 4.2V20h3v-1.5h4V20h3v-2.5A7 7 0 0 0 19 11Z" />
+      <path d="M19 11h2M12 7h2" />
+    </>
+  ),
+  pill: (
+    <>
+      <path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" />
+      <path d="m8.5 8.5 7 7" />
+    </>
+  ),
+  plane: (
+    <>
+      <path d="M17.8 19.2 16 11l3.5-3.5a1.5 1.5 0 0 0-2.1-2.1L13.9 8.9 5.7 7.1 4 8.8l6.3 3.4-2.8 2.8-2.6-.5-1.4 1.4 3.6 1.4 1.4 3.6 1.4-1.4-.5-2.6 2.8-2.8 3.4 6.3 1.7-1.7Z" />
+    </>
+  ),
+  shirt: (
+    <>
+      <path d="M20.4 6 16 3.5a4 4 0 0 1-8 0L3.6 6 2 10.5l3.5 1.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-8l3.5-1.5L20.4 6Z" />
+    </>
+  ),
+  tag: (
+    <>
+      <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z" />
+      <circle cx="7.5" cy="7.5" r="1" />
+    </>
+  ),
+  tv: (
+    <>
+      <rect x="2.5" y="6.5" width="19" height="13" rx="2" />
+      <path d="m17 2.5-5 4-5-4" />
+    </>
+  ),
+  utensils: (
+    <>
+      <path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M15 3v18M15 3c2.5 0 4 2.2 4 5s-1.5 5-4 5" />
+    </>
+  ),
+  wifi: (
+    <>
+      <path d="M5 12.6a10 10 0 0 1 14 0M8.5 16.1a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0M12 20h.01" />
+    </>
+  ),
+  wrench: (
+    <>
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-8 8l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 8-8l-3.8 3.8Z" />
     </>
   ),
 };

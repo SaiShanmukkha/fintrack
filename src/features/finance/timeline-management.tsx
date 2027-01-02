@@ -1,9 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { DateTimePicker } from '@/components/date-time-picker';
+import {
+  FormDiscardDialog,
+  FormDraftBanner,
+  useUncontrolledFormDraft,
+} from '@/components/form-draft-guard';
 import { ScrollToTopButton } from '@/components/scroll-to-top-button';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { StatementViewerModal } from '@/components/statement-viewer-modal';
@@ -118,6 +123,31 @@ export function TimelineManagement() {
   });
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
+  const timelineMonthDraft = useUncontrolledFormDraft('timeline-month', showAddMonth);
+  const accountBarRef = useRef<HTMLDivElement>(null);
+  const [canScrollAccountsLeft, setCanScrollAccountsLeft] = useState(false);
+  const [canScrollAccountsRight, setCanScrollAccountsRight] = useState(false);
+
+  const updateAccountScrollState = useCallback(() => {
+    const el = accountBarRef.current;
+    if (!el) {
+      setCanScrollAccountsLeft(false);
+      setCanScrollAccountsRight(false);
+      return;
+    }
+    setCanScrollAccountsLeft(el.scrollLeft > 4);
+    setCanScrollAccountsRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  const scrollAccounts = useCallback((direction: 'left' | 'right') => {
+    const el = accountBarRef.current;
+    if (!el) return;
+    const step = Math.max(240, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({
+      left: direction === 'left' ? -step : step,
+      behavior: 'smooth',
+    });
+  }, []);
 
   const loadTimeline = useCallback(
     async (accountId?: string, limit = 6) => {
@@ -201,6 +231,7 @@ export function TimelineManagement() {
       if (!response.ok) throw new Error(body.error ?? 'Could not save checkpoint.');
       setTimeline(body.timeline as AccountTimelineReport);
       setExpandedMonth(null);
+      timelineMonthDraft.clearDraft(true);
       setShowAddMonth(false);
       toast.success(
         payload.status === 'done'
@@ -402,6 +433,22 @@ export function TimelineManagement() {
   const archivedCount = accounts.filter((acc) => acc.archived).length;
   const visibleAccounts = showArchivedAccounts ? accounts : accounts.filter((acc) => !acc.archived);
 
+  useEffect(() => {
+    updateAccountScrollState();
+    const el = accountBarRef.current;
+    if (!el) return;
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => updateAccountScrollState())
+        : null;
+    observer?.observe(el);
+    window.addEventListener('resize', updateAccountScrollState);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateAccountScrollState);
+    };
+  }, [visibleAccounts.length, showArchivedAccounts, updateAccountScrollState]);
+
   function toggleArchivedAccounts() {
     const nextShow = !showArchivedAccounts;
     setShowArchivedAccounts(nextShow);
@@ -441,39 +488,67 @@ export function TimelineManagement() {
               </button>
             )}
           </div>
-          <div className="timeline-account-bar">
-            {visibleAccounts.map((acc) => {
-              const isSelected = acc.id === selectedAccountId;
-              return (
-                <button
-                  key={acc.id}
-                  type="button"
-                  className={`timeline-account-chip ${isSelected ? 'is-active' : ''} ${acc.archived ? 'is-archived' : ''}`}
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    if (acc.id === selectedAccountId) return;
-                    setSelectedAccountId(acc.id);
-                    setExpandedMonth(null);
-                    setShowAddMonth(false);
-                    void loadTimeline(acc.id);
-                  }}
-                >
-                  <span className="timeline-account-chip-top">
-                    <span className="timeline-account-chip-title">
-                      <strong>{acc.name}</strong>
-                      {acc.archived && (
-                        <span className="status-pill muted timeline-archived-tag">Archived</span>
-                      )}
+          <div
+            className={`timeline-account-bar-wrap ${canScrollAccountsLeft ? 'has-left-fade' : ''} ${canScrollAccountsRight ? 'has-right-fade' : ''}`}
+          >
+            {canScrollAccountsLeft && (
+              <button
+                type="button"
+                className="timeline-account-scroll-btn is-left"
+                aria-label="Scroll accounts left"
+                onClick={() => scrollAccounts('left')}
+              >
+                <DashboardIcon name="chevron-left" size={16} />
+              </button>
+            )}
+            <div
+              ref={accountBarRef}
+              className="timeline-account-bar"
+              onScroll={updateAccountScrollState}
+            >
+              {visibleAccounts.map((acc) => {
+                const isSelected = acc.id === selectedAccountId;
+                return (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    className={`timeline-account-chip ${isSelected ? 'is-active' : ''} ${acc.archived ? 'is-archived' : ''}`}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      if (acc.id === selectedAccountId) return;
+                      setSelectedAccountId(acc.id);
+                      setExpandedMonth(null);
+                      setShowAddMonth(false);
+                      void loadTimeline(acc.id);
+                    }}
+                  >
+                    <span className="timeline-account-chip-top">
+                      <span className="timeline-account-chip-title">
+                        <strong>{acc.name}</strong>
+                        {acc.archived && (
+                          <span className="status-pill muted timeline-archived-tag">Archived</span>
+                        )}
+                      </span>
+                      <small>{accountTypeLabels[acc.type]}</small>
                     </span>
-                    <small>{accountTypeLabels[acc.type]}</small>
-                  </span>
-                  <span className="timeline-account-chip-bottom">
-                    <small>{acc.institution || 'Personal'}</small>
-                    <span>{formatMoney(acc.currentBalanceMinorUnits, acc.currency)}</span>
-                  </span>
-                </button>
-              );
-            })}
+                    <span className="timeline-account-chip-bottom">
+                      <small>{acc.institution || 'Personal'}</small>
+                      <span>{formatMoney(acc.currentBalanceMinorUnits, acc.currency)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {canScrollAccountsRight && (
+              <button
+                type="button"
+                className="timeline-account-scroll-btn is-right"
+                aria-label="Scroll accounts right"
+                onClick={() => scrollAccounts('right')}
+              >
+                <DashboardIcon name="chevron-right" size={16} />
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -497,7 +572,13 @@ export function TimelineManagement() {
             <button
               className="primary-button"
               type="button"
-              onClick={() => setShowAddMonth((open) => !open)}
+              onClick={() => {
+                if (showAddMonth) {
+                  timelineMonthDraft.requestClose(() => setShowAddMonth(false));
+                } else {
+                  setShowAddMonth(true);
+                }
+              }}
             >
               <DashboardIcon name="plus" size={16} />
               {showAddMonth ? 'Close' : 'Add past month'}
@@ -523,9 +604,17 @@ export function TimelineManagement() {
               </p>
             </div>
           </div>
+          <FormDraftBanner
+            visible={timelineMonthDraft.hasDraft || timelineMonthDraft.isDirty}
+            restored={timelineMonthDraft.draftRestored}
+            onClear={() => timelineMonthDraft.clearDraft(true)}
+          />
           <form
+            ref={(el) => timelineMonthDraft.attachForm(el)}
             className="finance-form"
             onSubmit={(event) => handleMonthFormSubmit(event, newMonth)}
+            onInput={timelineMonthDraft.handleFormChange}
+            onChange={timelineMonthDraft.handleFormChange}
           >
             <label className="form-field">
               <span>Month *</span>
@@ -578,6 +667,13 @@ export function TimelineManagement() {
             <div className="form-actions">
               <span>You can mark the month done now or leave it open while backfilling.</span>
               <div className="entity-actions">
+                <button
+                  className="filter-button"
+                  type="button"
+                  onClick={() => timelineMonthDraft.requestClose(() => setShowAddMonth(false))}
+                >
+                  Cancel
+                </button>
                 <button className="filter-button" type="submit" value="open" disabled={isSaving}>
                   Save checkpoint
                 </button>
@@ -1198,6 +1294,12 @@ export function TimelineManagement() {
         canManage={canManage}
         onClose={() => setActiveStatement(null)}
         onDelete={deleteStatement}
+      />
+
+      <FormDiscardDialog
+        open={timelineMonthDraft.confirmOpen}
+        onConfirm={timelineMonthDraft.confirmDiscard}
+        onCancel={timelineMonthDraft.cancelDiscard}
       />
 
       <ScrollToTopButton />

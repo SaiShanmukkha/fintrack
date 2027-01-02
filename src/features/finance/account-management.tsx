@@ -8,6 +8,11 @@ import { DateTimePicker } from '@/components/date-time-picker';
 import { useCanManageFinance } from '@/components/auth-controls';
 import { AutosuggestInput } from '@/components/autosuggest-input';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import {
+  FormDiscardDialog,
+  FormDraftBanner,
+  useUncontrolledFormDraft,
+} from '@/components/form-draft-guard';
 import { useToast } from '@/components/toast-provider';
 import { accountTypes, type AccountRecord, type AccountType } from './types';
 
@@ -40,6 +45,7 @@ export function AccountManagement() {
   const [showForm, setShowForm] = useState(false);
   const [currency, setCurrency] = useState('USD');
   const [selectedType, setSelectedType] = useState<AccountType>('checking');
+  const accountDraft = useUncontrolledFormDraft('account', showForm);
   const [institutionSuggestions, setInstitutionSuggestions] = useState<string[]>([]);
   const [pendingAction, setPendingAction] = useState<PendingAccountAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -120,6 +126,7 @@ export function AccountManagement() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not save account.');
       const message = `${body.account.name} was added.`;
+      accountDraft.clearDraft(true);
       setShowForm(false);
       setSuccess(message);
       toast.success(message);
@@ -244,8 +251,15 @@ export function AccountManagement() {
             className="primary-button"
             type="button"
             onClick={() => {
-              setShowForm((open) => !open);
-              setError('');
+              if (showForm) {
+                accountDraft.requestClose(() => {
+                  setShowForm(false);
+                  setError('');
+                });
+              } else {
+                setShowForm(true);
+                setError('');
+              }
             }}
           >
             <DashboardIcon name="plus" size={18} />
@@ -283,7 +297,22 @@ export function AccountManagement() {
               01 <i>/</i> 02
             </span>
           </div>
-          <form className="finance-form" onSubmit={createAccount}>
+          <FormDraftBanner
+            visible={accountDraft.hasDraft || accountDraft.isDirty}
+            restored={accountDraft.draftRestored}
+            onClear={() => {
+              accountDraft.clearDraft(true);
+              setSelectedType('checking');
+              setCurrency('USD');
+            }}
+          />
+          <form
+            ref={(el) => accountDraft.attachForm(el)}
+            className="finance-form"
+            onSubmit={createAccount}
+            onInput={accountDraft.handleFormChange}
+            onChange={accountDraft.handleFormChange}
+          >
             <label className="form-field">
               <span>
                 Account name <b>*</b>
@@ -430,9 +459,23 @@ export function AccountManagement() {
             </label>
             <div className="form-actions">
               <span>Balances stay in the account&apos;s own currency.</span>
-              <button className="primary-button" type="submit">
-                Save account <DashboardIcon name="arrow-up" size={15} />
-              </button>
+              <div className="form-actions-buttons">
+                <button
+                  className="filter-button"
+                  type="button"
+                  onClick={() =>
+                    accountDraft.requestClose(() => {
+                      setShowForm(false);
+                      setError('');
+                    })
+                  }
+                >
+                  Cancel
+                </button>
+                <button className="primary-button" type="submit">
+                  Save account <DashboardIcon name="arrow-up" size={15} />
+                </button>
+              </div>
             </div>
           </form>
         </section>
@@ -724,6 +767,11 @@ export function AccountManagement() {
         busy={isSubmitting}
         onConfirm={() => void executePendingAction()}
         onCancel={() => setPendingAction(null)}
+      />
+      <FormDiscardDialog
+        open={accountDraft.confirmOpen}
+        onConfirm={accountDraft.confirmDiscard}
+        onCancel={accountDraft.cancelDiscard}
       />
     </div>
   );

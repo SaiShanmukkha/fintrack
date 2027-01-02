@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { MongoClient, ObjectId } from 'mongodb';
 import { afterAll, describe, expect, it } from 'vitest';
 import { applyFinanceMigrations } from '../../src/features/finance/migrations';
@@ -89,7 +89,7 @@ describe('finance migrations against MongoDB', () => {
       principalMinorUnits: 0,
       interestMinorUnits: 0,
     });
-    expect(await migrationLedger.countDocuments()).toBe(18);
+    expect(await migrationLedger.countDocuments()).toBe(20);
     expect(await db.collection('accounts').indexExists('accounts_owner_recycled_updated')).toBe(
       true,
     );

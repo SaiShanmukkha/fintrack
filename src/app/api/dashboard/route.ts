@@ -15,7 +15,7 @@ export async function GET() {
     const [report, accounts, ledger, schedules] = await Promise.all([
       getFinancialReport(principal.subject, 'this-month'),
       listAccounts(principal.subject),
-      listTransactions(principal.subject, { page: 1, pageSize: 5 }),
+      listTransactions(principal.subject, { page: 1, pageSize: 5, includeVoided: false }),
       listRecurringSchedules(principal.subject),
     ]);
 

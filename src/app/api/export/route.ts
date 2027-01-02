@@ -50,8 +50,10 @@ export async function POST(request: Request) {
         'merchantId',
         'flag',
         'tag',
+        'paymentMethod',
         'from',
         'to',
+        'includeVoided',
       ]) {
         const val = rawFilters[key];
         if (typeof val === 'string' && val.trim()) {

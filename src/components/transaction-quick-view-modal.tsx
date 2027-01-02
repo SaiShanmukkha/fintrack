@@ -5,7 +5,11 @@ import Link from 'next/link';
 import { DashboardIcon } from './dashboard-icon';
 import { MarkdownContent } from './markdown-content';
 import { formatMoney } from '@/lib/format-money';
-import type { TransactionDetailRecord, TransactionFlag } from '@/features/finance/types';
+import {
+  paymentMethodLabels,
+  type TransactionDetailRecord,
+  type TransactionFlag,
+} from '@/features/finance/types';
 
 const flagLabels: Record<TransactionFlag, string> = {
   flagged: 'Flagged',
@@ -162,6 +166,10 @@ export function TransactionQuickViewModal({
                   <strong>{tx.merchantName}</strong>
                 </div>
               )}
+              <div>
+                <span>Payment method</span>
+                <strong>{tx.paymentMethod ? paymentMethodLabels[tx.paymentMethod] : 'N/A'}</strong>
+              </div>
             </div>
 
             <div className="tx-modal-section">
